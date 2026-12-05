@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// After a directory sync: if the run proposed a different title or ISSN for a journal (proposed-changes.csv),
+// After a directory sync: if the run proposed a different title, ISSN, website or other descriptive value for a
+// journal (proposed-changes.csv),
 // or held a new journal for review (posi-data audits/migrations/directory-sync-<today>/review.json), open (or add
 // to) one issue on this repository listing them, so a person sees them instead of finding them in a run artifact.
 // The same list is not posted twice: each post carries a digest, and a post whose digest is already on the issue
@@ -28,7 +29,7 @@ export function buildReport({ proposedCsv, review }) {
   if (!rows.length && !held.length && !conflicts.length && !quarantined.length) return null
   const out = []
   if (rows.length) {
-    out.push(`### Different title or ISSN found (${rows.length}), not applied`, '', '| journal_code | field | now | found |', '|---|---|---|---|')
+    out.push(`### Different value found (${rows.length}), not applied`, '', '| journal_code | field | now | found |', '|---|---|---|---|')
     for (const r of rows.slice(0, MAX_ROWS)) {
       const [code, field, ...rest] = r.split(',')
       const [before, after] = splitQuoted(rest.join(','))
