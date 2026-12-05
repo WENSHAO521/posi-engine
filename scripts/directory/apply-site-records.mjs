@@ -31,9 +31,11 @@ export const SCREEN_FIELDS = ['language', 'frequency', 'license', 'peer_review_t
   'metadata_quality_score', 'transparency_score', 'indexing_readiness', 'pqf', 'article_count', 'auto_pqf', 'subjects', 'crossref_checked_at', 'created_at', 'updated_at']
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 const empty = (v) => v === null || v === undefined || v === ''
-// Two web addresses that differ only in http/https, a leading "www.", letter case or a trailing slash point to the
-// same page; such a difference is not proposed to a person (on 2026-12-01 they were 3,616 of 3,926 proposals).
-export const urlKey = (u) => String(u ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '')
+// Two web addresses that differ only in http/https, a leading "www.", the case of the host name or a trailing slash
+// point to the same page (path and query keep their case, which can matter); such a difference is not proposed to
+// a person (on 2026-12-01 they were 3,586 of 3,926 proposals).
+export const urlKey = (u) => String(u ?? '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '')
+  .replace(/^[^/?#]*/, (host) => host.toLowerCase())
 const sameUrl = (a, b) => urlKey(a) === urlKey(b)
 
 const nameToIso = new Map()
