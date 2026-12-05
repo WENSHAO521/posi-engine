@@ -7,7 +7,7 @@
 // is skipped.
 //
 //   node scripts/directory/report-review.mjs --report-dir work/apply-report --data posi-data \
-//     --title 'Directory sync: changes to review' [--dry-run]
+//     --title 'Directory sync: changes to review' [--review <review.json>] [--dry-run]
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -69,7 +69,7 @@ const cell = v => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ') || '
 
 function main() {
   const csvFile = join(reportDir, 'proposed-changes.csv')
-  const reviewFile = join(data, 'audits/migrations', `directory-sync-${today}`, 'review.json')
+  const reviewFile = arg('review') ?? join(data, 'audits/migrations', `directory-sync-${today}`, 'review.json')
   const report = buildReport({
     proposedCsv: existsSync(csvFile) ? readFileSync(csvFile, 'utf8') : '',
     review: existsSync(reviewFile) ? JSON.parse(readFileSync(reviewFile, 'utf8')) : null,

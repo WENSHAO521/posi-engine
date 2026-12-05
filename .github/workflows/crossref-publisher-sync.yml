@@ -9,7 +9,11 @@ name: Crossref publisher sync
 #      (journals/discovered/<publisher>-expansion-<YYYY-MM>.jsonl) and an audit
 #      directory;
 #   3. the result goes to a pull request on posi-data, branch
-#      crossref-<publisher>/<YYYY-MM>, for review. Nothing changes until it merges.
+#      crossref-<publisher>/<YYYY-MM>, which is merged once posi-data's own
+#      checks pass (as directory-sync's is; a pull request left for a person
+#      kept new journals off the site). A journal held for review (same title
+#      as an existing one, no ISSN in common) is not minted; it is listed on the
+#      issue "Crossref publisher sync: journals to review" here.
 # It only adds journals; an existing record is never changed.
 #
 # Schedule: the 3rd of each month. A manual run can set an earlier start date
@@ -156,6 +160,29 @@ jobs:
           else
             gh pr edit "$BRANCH" --body-file ../pr-body.md
           fi
+          # Merge once posi-data's checks on the pull request pass (about a minute); up to 20 minutes.
+          for i in $(seq 1 40); do
+            sleep 30
+            STATE=$(gh pr view "$BRANCH" --json statusCheckRollup -q '[.statusCheckRollup[] | (.conclusion // .state // "")]
+              | if length == 0 then "none"
+                elif any(. == "FAILURE" or . == "ERROR" or . == "CANCELLED" or . == "TIMED_OUT" or . == "ACTION_REQUIRED") then "fail"
+                elif all(. == "SUCCESS" or . == "SKIPPED" or . == "NEUTRAL") then "ok" else "wait" end')
+            echo "checks: $STATE"
+            if [ "$STATE" = ok ]; then gh pr merge "$BRANCH" --merge; exit 0; fi
+            if [ "$STATE" = fail ]; then echo "::error::posi-data's checks failed on the $BRANCH pull request; left open"; exit 1; fi
+          done
+          echo "::error::posi-data's checks did not finish within 20 minutes; the pull request is left open"; exit 1
+
+      - name: Report journals held for review
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          REVIEW="posi-data/audits/migrations/$PUBLISHER-crossref-$(date -u +%Y-%m)/review.json"
+          [ -f "$REVIEW" ] || { echo "No review file"; exit 0; }
+          node scripts/directory/report-review.mjs --report-dir /nonexistent --review "$REVIEW" \
+            --title 'Crossref publisher sync: journals to review'
 
       - name: Alert on failure
         if: failure()
