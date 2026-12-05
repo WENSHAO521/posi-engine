@@ -31,6 +31,12 @@ export const SCREEN_FIELDS = ['language', 'frequency', 'license', 'peer_review_t
   'metadata_quality_score', 'transparency_score', 'indexing_readiness', 'pqf', 'article_count', 'auto_pqf', 'subjects', 'crossref_checked_at', 'created_at', 'updated_at']
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 const empty = (v) => v === null || v === undefined || v === ''
+// Two web addresses that differ only in http/https, a leading "www.", the case of the host name or a trailing slash
+// point to the same page (path and query keep their case, which can matter); such a difference is not proposed to
+// a person (on 2026-12-01 they were 3,586 of 3,926 proposals).
+export const urlKey = (u) => String(u ?? '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '')
+  .replace(/^[^/?#]*/, (host) => host.toLowerCase())
+const sameUrl = (a, b) => urlKey(a) === urlKey(b)
 
 const nameToIso = new Map()
 const validIso = new Set()
@@ -65,6 +71,7 @@ export async function applyRecords({ data, baseline, records, reportDir, today =
     if (!same(r.openalex_source_id, b.openalex_source_id) && empty(b.openalex_source_id) && r.openalex_source_id) fill.openalex_source_id = r.openalex_source_id
     if (Object.keys(fill).length) fills.set(s.posi_id, { fill, site_id: r.id })
     for (const f of ['title', 'issn_print', 'issn_online', 'short_title', 'publisher', 'country', 'website_url', 'open_access', 'openalex_source_id']) {
+      if (f === 'website_url' && sameUrl(r[f], b[f])) continue
       if (!same(r[f], b[f]) && !(f in fill)) proposed.push({ journal_code: r.journal_code, field: f, before: b[f] ?? '', after: r[f] ?? '' })
     }
   }
