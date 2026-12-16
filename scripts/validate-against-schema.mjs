@@ -11,8 +11,15 @@
  * validation (draft 2020-12), not a hand-rolled required-field check.
  * Also checks that corpus/core-collection.json and journals/core agree on
  * each journal's title and alternate titles, and that no alternate title
- * repeats the title. Exits non-zero if anything fails, so it's usable as a
- * CI gate (posi-data's validate workflow).
+ * repeats the title. Also checks that no posi_id is duplicated across
+ * journals/core + journals/discovered, that registry/superseded-ids.csv
+ * satisfies the supersession invariants, and that any DOI recorded on a
+ * journal record is well-formed and unique after normalization (a missing
+ * DOI is missing data, not an error). A check that cannot run at all
+ * (missing/corrupt directory or file) is an error, never a silent skip:
+ * "skipped" must not be able to produce ALL VALID. Exits non-zero if
+ * anything fails, so it's usable as a CI gate (posi-data's validate
+ * workflow).
  *
  * Usage:
  *   node scripts/validate-against-schema.mjs /path/to/posi-data [--data-dir /path/to/metrics-and-rankings-root]
@@ -30,6 +37,8 @@ import { gunzipSync } from 'zlib'
 import { join } from 'path'
 import { titleKey, alternateTitleText } from '../src/global-index.mjs'
 import { issnIntegrityFindings, findingKey, journalCodeAliasConflicts, parseOpenIssues } from '../src/issn-integrity.mjs'
+import { duplicateJournalIdFindings, doiFindings, parseSupersessionCsv } from '../src/data-integrity.mjs'
+import { validateSupersessionRows } from '../src/migration/supersession.mjs'
 
 function arg(name, fallback = null) {
   const i = process.argv.indexOf(`--${name}`)
@@ -57,6 +66,18 @@ const validateCitationRecord = ajv.compile(JSON.parse(readFileSync(join(posiData
 
 let errors = 0
 
+// Every journal record seen, for the cross-collection checks below
+// (duplicate posi_id, DOI uniqueness). Collected while the schema checks
+// read the records, so no file is read twice for these.
+const journalIdEntries = []
+const doiEntries = []
+function collectJournalIdentity(obj, source, collection) {
+  journalIdEntries.push({ id: obj.id, source, collection })
+  for (const field of ['doi', 'DOI', 'sample_doi']) {
+    if (obj[field] !== undefined) doiEntries.push({ doi: obj[field], source: `${source} (${field})`, id: obj.id })
+  }
+}
+
 function walk(dir) {
   let out = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -75,13 +96,14 @@ try {
     const obj = JSON.parse(readFileSync(f, 'utf-8'))
     count++
     coreRecords.set(obj.id, obj)
+    collectJournalIdentity(obj, f, 'core')
     if (!validateJournal(obj)) {
       errors++
       console.log(`INVALID journal ${f}:`, JSON.stringify(validateJournal.errors))
     }
   }
   console.log(`Validated ${count} journal records in journals/core`)
-} catch (e) { console.log('journals/core check skipped:', e.message) }
+} catch (e) { errors++; console.log('INVALID journals/core check could not run:', e.message) }
 
 // corpus/core-collection.json agrees with journals/core on titles
 try {
@@ -102,18 +124,21 @@ try {
     }
   }
   console.log(`Checked titles of ${count} Core Collection journals`)
-} catch (e) { console.log('core-collection title check skipped:', e.message) }
+} catch (e) { errors++; console.log('INVALID core-collection title check could not run:', e.message) }
 
 // journals/discovered/*.jsonl
 try {
   const jsonlFiles = readdirSync(join(posiDataDir, 'journals/discovered')).filter(f => f.endsWith('.jsonl'))
   for (const f of jsonlFiles) {
-    const lines = readFileSync(join(posiDataDir, 'journals/discovered', f), 'utf-8').trim().split('\n')
+    // An empty batch file is a valid zero-record output (materialization
+    // scripts write one when there is nothing to write), not a parse error.
+    const lines = readFileSync(join(posiDataDir, 'journals/discovered', f), 'utf-8').split('\n').filter(l => l.trim())
     let count = 0
     for (const line of lines) {
       const obj = JSON.parse(line)
       const valid = validateJournal(obj)
       count++
+      collectJournalIdentity(obj, `${f} ${obj.id}`, 'discovered')
       if (!valid) {
         errors++
         console.log(`INVALID journal ${obj.id}:`, JSON.stringify(validateJournal.errors))
@@ -121,7 +146,57 @@ try {
     }
     console.log(`Validated ${count} journal records in ${f}`)
   }
-} catch (e) { console.log('journals/discovered check skipped:', e.message) }
+} catch (e) { errors++; console.log('INVALID journals/discovered check could not run:', e.message) }
+
+// Duplicate posi_id across journals/core + journals/discovered: the id
+// namespace is shared, and a Map keyed by id would silently overwrite a
+// duplicate instead of reporting it. Severity follows how posi-data loads
+// records (core first, first wins): a duplicate inside core is an error;
+// core shadowing a discovered copy, or the same id in several discovered
+// batches, is reported for review with a total count, because that state
+// exists in production data and needs cleanup, not silent acceptance.
+try {
+  const { errors: dupErrors, reviews: dupReviews } = duplicateJournalIdFindings(journalIdEntries)
+  for (const f of dupErrors) { errors++; console.log(`INVALID journal identity: ${f}`) }
+  for (const f of dupReviews.slice(0, 20)) console.log(`REVIEW journal identity: ${f}`)
+  if (dupReviews.length > 20) console.log(`... and ${dupReviews.length - 20} more shadowed/duplicate posi_id record(s) under review`)
+  console.log(`Checked posi_id uniqueness across ${journalIdEntries.length} core+discovered journal records: ${dupErrors.length} error(s), ${dupReviews.length} under review`)
+} catch (e) { errors++; console.log('INVALID posi_id uniqueness check could not run:', e.message) }
+
+// DOI format/uniqueness for any DOI recorded on a journal record, after
+// normalization (resolver prefix and case do not make a second DOI).
+// Records without a DOI field are not findings: missing is not malformed.
+try {
+  const findings = doiFindings(doiEntries)
+  for (const f of findings) { errors++; console.log(`INVALID DOI: ${f}`) }
+  console.log(`Checked ${doiEntries.length} recorded journal DOI(s) for format and uniqueness`)
+} catch (e) { errors++; console.log('INVALID DOI check could not run:', e.message) }
+
+// registry/superseded-ids.csv invariants (no self-supersession, no
+// duplicate old id, no chains, every surviving id exists) in the main
+// gate, not only in one-off migration scripts. An absent file is stated
+// explicitly; a present-but-invalid file is an error.
+try {
+  const supersededFile = join(posiDataDir, 'registry/superseded-ids.csv')
+  if (!existsSync(supersededFile)) {
+    console.log('No registry/superseded-ids.csv in this posi-data; supersession invariants not checked')
+  } else {
+    const rows = parseSupersessionCsv(readFileSync(supersededFile, 'utf-8'))
+    const registryFile = join(posiDataDir, 'registry/journal-id-map.csv')
+    let knownPosiIds
+    if (existsSync(registryFile)) {
+      const lines = readFileSync(registryFile, 'utf-8').split('\n')
+      const idIdx = lines[0].split(',').map(h => h.trim()).indexOf('posi_id')
+      if (idIdx === -1) throw new Error('registry/journal-id-map.csv header has no posi_id column')
+      knownPosiIds = new Set(lines.slice(1).map(l => (l.split(',')[idIdx] ?? '').trim()).filter(Boolean))
+    } else {
+      knownPosiIds = new Set(journalIdEntries.map(e => e.id).filter(Boolean))
+    }
+    const { valid, errors: supersessionErrors } = validateSupersessionRows(rows, { knownPosiIds })
+    if (!valid) for (const e of supersessionErrors) { errors++; console.log(`INVALID superseded-ids.csv: ${e}`) }
+    else console.log(`Checked ${rows.length} supersession row(s): all invariants pass`)
+  }
+} catch (e) { errors++; console.log('INVALID supersession check could not run:', e.message) }
 
 // metrics/**/*.json
 try {
@@ -137,7 +212,7 @@ try {
     }
   }
   console.log(`Validated ${count} metric records`)
-} catch (e) { console.log('metrics check skipped:', e.message) }
+} catch (e) { errors++; console.log('INVALID metrics check could not run:', e.message) }
 
 // rankings/**/*.json (each file is an array of ranking records)
 try {
@@ -156,7 +231,7 @@ try {
     }
   }
   console.log(`Validated ${count} ranking records`)
-} catch (e) { console.log('rankings check skipped:', e.message) }
+} catch (e) { errors++; console.log('INVALID rankings check could not run:', e.message) }
 
 // rankings/citation/citation-ranking-<year>.json[.gz]: the POSI Citation Ranking editions
 // ({ ...edition fields, records: [...] }), each record against citation-ranking.schema.json.
