@@ -102,6 +102,47 @@ export function duplicateIdFindings(entries) {
 }
 
 /**
+ * Classify duplicate posi_id findings by collection, matching how posi-data
+ * actually loads records (scripts/lib/journal-records.mjs: core first,
+ * then discovered batches, first record wins, superseded ids excluded):
+ *
+ * - the same id twice inside journals/core is an error: core is curated
+ *   one-file-per-journal, so a second record is unambiguously wrong;
+ * - an id in both core and discovered, or in several discovered batches,
+ *   is a review finding: the loader silently keeps the first copy, so the
+ *   shadowed copies may be stale, but this state exists in production
+ *   data today and must be counted and cleaned up, not silently ignored
+ *   and not conflated with core corruption;
+ * - a record with no id is an error.
+ *
+ * @param {{ id: unknown, source: string, collection: 'core'|'discovered' }[]} entries
+ * @returns {{ errors: string[], reviews: string[] }}
+ */
+export function duplicateJournalIdFindings(entries) {
+  const errors = []
+  const reviews = []
+  const byId = new Map() // id -> entries
+  for (const entry of entries) {
+    if (typeof entry.id !== 'string' || !entry.id) {
+      errors.push(`missing posi_id in ${entry.source}`)
+      continue
+    }
+    if (!byId.has(entry.id)) byId.set(entry.id, [])
+    byId.get(entry.id).push(entry)
+  }
+  for (const [id, list] of byId) {
+    if (list.length < 2) continue
+    const core = list.filter(e => e.collection === 'core')
+    const discovered = list.filter(e => e.collection === 'discovered')
+    const where = list.map(e => e.source).join(' and ')
+    if (core.length > 1) errors.push(`duplicate posi_id ${id} within journals/core: ${where}`)
+    else if (core.length === 1 && discovered.length > 0) reviews.push(`posi_id ${id} in journals/core shadows ${discovered.length} discovered record(s): ${where}`)
+    else reviews.push(`posi_id ${id} in ${discovered.length} discovered records (first wins on load): ${where}`)
+  }
+  return { errors, reviews }
+}
+
+/**
  * Minimal RFC 4180 row parser: quoted fields may contain commas, escaped
  * quotes ("") and newlines. Returns an array of string arrays.
  *
