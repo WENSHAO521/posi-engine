@@ -24,7 +24,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync } from 
 import { join, resolve, dirname } from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { execFileSync } from 'child_process'
-import { isoToCountry } from './lib/country-codes.mjs'
+import { isoToCountry, canonicalCountryName } from './lib/country-codes.mjs'
 
 const ENGINE = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 export const SCREEN_FIELDS = ['language', 'frequency', 'license', 'peer_review_type', 'oai_base_url', 'registration_country', 'doaj_status',
@@ -64,7 +64,8 @@ export async function applyRecords({ data, baseline, records, reportDir, today =
     const fill = {}
     // Empty, or not a country at all (the record holds a MARC or other non-ISO code such as "TU", exported as is):
     // the country the scripts worked out replaces it, as an ISO code.
-    if (!same(r.country, b.country) && (empty(b.country) || !nameToIso.has(b.country)) && nameToIso.get(r.country)) fill.country = nameToIso.get(r.country)
+    const countryIso = nameToIso.get(canonicalCountryName(r.country))
+    if (!same(r.country, b.country) && (empty(b.country) || !nameToIso.has(b.country)) && countryIso) fill.country = countryIso
     if (!same(r.publisher, b.publisher) && empty(b.publisher) && r.publisher) fill.publisher = r.publisher
     if (!same(r.website_url, b.website_url) && empty(b.website_url) && r.website_url) fill.website_url = r.website_url
     if (!same(r.open_access, b.open_access) && b.open_access == null && typeof r.open_access === 'boolean') fill.open_access = r.open_access
