@@ -80,6 +80,19 @@ test('duplicateIdFindings is empty for a clean id set', () => {
   ]), [])
 })
 
+test('doiFindings scopes uniqueness to distinct journals, not copies of one journal', () => {
+  assert.deepEqual(doiFindings([
+    { doi: '10.1000/abc', source: 'core/POSI-J-000001', id: 'POSI-J-000001' },
+    { doi: 'https://doi.org/10.1000/ABC', source: 'discovered/POSI-J-000001', id: 'POSI-J-000001' },
+  ]), [])
+  const findings = doiFindings([
+    { doi: '10.1000/abc', source: 'core/POSI-J-000001', id: 'POSI-J-000001' },
+    { doi: '10.1000/abc', source: 'core/POSI-J-000002', id: 'POSI-J-000002' },
+  ])
+  assert.equal(findings.length, 1)
+  assert.ok(findings[0].includes('duplicate DOI 10.1000/abc'))
+})
+
 test('duplicateJournalIdFindings: within-core duplicate is an error, shadowing is review', () => {
   const { errors, reviews } = duplicateJournalIdFindings([
     { id: 'POSI-J-000001', source: 'core/a.json', collection: 'core' },
