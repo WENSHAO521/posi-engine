@@ -5,6 +5,7 @@ import {
   isValidDoi,
   doiFindings,
   duplicateIdFindings,
+  duplicateJournalIdFindings,
   parseSupersessionCsv,
 } from '../src/data-integrity.mjs'
 
@@ -77,6 +78,25 @@ test('duplicateIdFindings is empty for a clean id set', () => {
     { id: 'POSI-J-000001', source: 'core' },
     { id: 'POSI-J-000002', source: 'discovered' },
   ]), [])
+})
+
+test('duplicateJournalIdFindings: within-core duplicate is an error, shadowing is review', () => {
+  const { errors, reviews } = duplicateJournalIdFindings([
+    { id: 'POSI-J-000001', source: 'core/a.json', collection: 'core' },
+    { id: 'POSI-J-000001', source: 'core/b.json', collection: 'core' },
+    { id: 'POSI-J-000002', source: 'core/c.json', collection: 'core' },
+    { id: 'POSI-J-000002', source: 'discovered/x.jsonl', collection: 'discovered' },
+    { id: 'POSI-J-000003', source: 'discovered/x.jsonl', collection: 'discovered' },
+    { id: 'POSI-J-000003', source: 'discovered/y.jsonl', collection: 'discovered' },
+    { id: undefined, source: 'discovered/z.jsonl', collection: 'discovered' },
+    { id: 'POSI-J-000004', source: 'core/d.json', collection: 'core' },
+  ])
+  assert.equal(errors.length, 2)
+  assert.ok(errors.some(f => f.includes('POSI-J-000001') && f.includes('within journals/core')))
+  assert.ok(errors.some(f => f.includes('missing posi_id')))
+  assert.equal(reviews.length, 2)
+  assert.ok(reviews.some(f => f.includes('POSI-J-000002') && f.includes('shadows')))
+  assert.ok(reviews.some(f => f.includes('POSI-J-000003') && f.includes('first wins')))
 })
 
 test('parseSupersessionCsv handles quoted reasons containing commas', () => {
