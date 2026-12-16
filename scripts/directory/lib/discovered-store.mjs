@@ -5,7 +5,8 @@
 // diff. Every script that changes Discovered records goes through load() and
 // save() here instead of patching source text.
 
-import { readFileSync, writeFileSync } from 'fs'
+import { readFileSync } from 'fs'
+import { writeFileAtomicSync } from '../../../src/atomic-write.mjs'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 
@@ -38,7 +39,9 @@ export function serializeDiscovered(records) {
 }
 
 export function saveDiscovered(records, file = DISCOVERED_FILE) {
-  writeFileSync(file, serializeDiscovered(records), 'utf8')
+  // Atomic (tmp + rename): a crash mid-save must not truncate the only
+  // copy of the Discovered records every directory script works from.
+  writeFileAtomicSync(file, serializeDiscovered(records), 'utf8')
 }
 
 /** Every ISSN already present, for de-duplicating new discoveries. */
