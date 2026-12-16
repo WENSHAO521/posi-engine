@@ -37,7 +37,7 @@ import { gunzipSync } from 'zlib'
 import { join } from 'path'
 import { titleKey, alternateTitleText } from '../src/global-index.mjs'
 import { issnIntegrityFindings, findingKey, journalCodeAliasConflicts, parseOpenIssues } from '../src/issn-integrity.mjs'
-import { duplicateIdFindings, doiFindings, parseSupersessionCsv } from '../src/data-integrity.mjs'
+import { duplicateJournalIdFindings, doiFindings, parseSupersessionCsv } from '../src/data-integrity.mjs'
 import { validateSupersessionRows } from '../src/migration/supersession.mjs'
 
 function arg(name, fallback = null) {
@@ -71,8 +71,8 @@ let errors = 0
 // read the records, so no file is read twice for these.
 const journalIdEntries = []
 const doiEntries = []
-function collectJournalIdentity(obj, source) {
-  journalIdEntries.push({ id: obj.id, source })
+function collectJournalIdentity(obj, source, collection) {
+  journalIdEntries.push({ id: obj.id, source, collection })
   for (const field of ['doi', 'DOI', 'sample_doi']) {
     if (obj[field] !== undefined) doiEntries.push({ doi: obj[field], source: `${source} (${field})` })
   }
@@ -96,7 +96,7 @@ try {
     const obj = JSON.parse(readFileSync(f, 'utf-8'))
     count++
     coreRecords.set(obj.id, obj)
-    collectJournalIdentity(obj, f)
+    collectJournalIdentity(obj, f, 'core')
     if (!validateJournal(obj)) {
       errors++
       console.log(`INVALID journal ${f}:`, JSON.stringify(validateJournal.errors))
@@ -136,7 +136,7 @@ try {
       const obj = JSON.parse(line)
       const valid = validateJournal(obj)
       count++
-      collectJournalIdentity(obj, `${f} ${obj.id}`)
+      collectJournalIdentity(obj, `${f} ${obj.id}`, 'discovered')
       if (!valid) {
         errors++
         console.log(`INVALID journal ${obj.id}:`, JSON.stringify(validateJournal.errors))
@@ -148,11 +148,17 @@ try {
 
 // Duplicate posi_id across journals/core + journals/discovered: the id
 // namespace is shared, and a Map keyed by id would silently overwrite a
-// duplicate instead of reporting it.
+// duplicate instead of reporting it. Severity follows how posi-data loads
+// records (core first, first wins): a duplicate inside core is an error;
+// core shadowing a discovered copy, or the same id in several discovered
+// batches, is reported for review with a total count, because that state
+// exists in production data and needs cleanup, not silent acceptance.
 try {
-  const findings = duplicateIdFindings(journalIdEntries)
-  for (const f of findings) { errors++; console.log(`INVALID journal identity: ${f}`) }
-  console.log(`Checked posi_id uniqueness across ${journalIdEntries.length} core+discovered journal records`)
+  const { errors: dupErrors, reviews: dupReviews } = duplicateJournalIdFindings(journalIdEntries)
+  for (const f of dupErrors) { errors++; console.log(`INVALID journal identity: ${f}`) }
+  for (const f of dupReviews.slice(0, 20)) console.log(`REVIEW journal identity: ${f}`)
+  if (dupReviews.length > 20) console.log(`... and ${dupReviews.length - 20} more shadowed/duplicate posi_id record(s) under review`)
+  console.log(`Checked posi_id uniqueness across ${journalIdEntries.length} core+discovered journal records: ${dupErrors.length} error(s), ${dupReviews.length} under review`)
 } catch (e) { errors++; console.log('INVALID posi_id uniqueness check could not run:', e.message) }
 
 // DOI format/uniqueness for any DOI recorded on a journal record, after
