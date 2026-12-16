@@ -162,6 +162,10 @@ const ISO_LONG_NAMES = {
 }
 
 let nameToIso = null
+// Lookup key for country names: sources differ in "&" vs "and", punctuation
+// and apostrophe style ("Bosnia & Herzegovina", "Korea, Republic of").
+const nameKey = (name) => name.trim().toLowerCase().replace(/&/g, ' and ')
+  .replace(/[\u2019']/g, '').replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim()
 /**
  * A country name in any common English form -> the name the data uses
  * ("Iran, Islamic Republic of", "Türkiye" -> "Iran", "Turkey"). Codes and
@@ -170,20 +174,19 @@ let nameToIso = null
 export function canonicalCountryName(name) {
   if (typeof name !== 'string' || !name.trim()) return name
   if (!nameToIso) {
-    nameToIso = new Map(Object.entries(ISO_LONG_NAMES))
+    nameToIso = new Map(Object.entries(ISO_LONG_NAMES).map(([n, c]) => [nameKey(n), c]))
     const dn = new Intl.DisplayNames(['en'], { type: 'region' })
     const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
     for (const a of L) for (const b of L) {
       const code = a + b
       const stored = isoToCountry(code)
-      if (stored && stored !== code) nameToIso.set(stored.toLowerCase(), code)
+      if (stored && stored !== code) nameToIso.set(nameKey(stored), code)
       try {
         const n = dn.of(code)
-        if (n && n !== code && !nameToIso.has(n.toLowerCase())) nameToIso.set(n.toLowerCase(), code)
+        if (n && n !== code && !nameToIso.has(nameKey(n))) nameToIso.set(nameKey(n), code)
       } catch { /* not a region */ }
     }
   }
-  const key = name.trim().replace(/’/g, "'").replace(/\s+/g, ' ').toLowerCase()
-  const code = nameToIso.get(key) ?? nameToIso.get(key.replace(/'/g, '’'))
+  const code = nameToIso.get(nameKey(name))
   return code ? isoToCountry(code) : name
 }
