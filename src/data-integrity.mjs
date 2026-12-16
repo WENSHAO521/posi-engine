@@ -49,13 +49,19 @@ export function isValidDoi(normalized) {
 }
 
 /**
- * @param {{ doi: unknown, source: string }[]} entries
- * @returns {string[]} findings (empty when every present DOI is well-formed and unique)
+ * Uniqueness is scoped to distinct journal identities: the same DOI on
+ * two copies of the same journal (core record + shadowed discovered copy,
+ * or repeated discovered batches) is the duplicate-record state reported
+ * separately as REVIEW, not two journals claiming one DOI. Format is
+ * checked on every present value regardless.
+ *
+ * @param {{ doi: unknown, source: string, id?: string }[]} entries
+ * @returns {string[]} findings (empty when every present DOI is well-formed and unique per journal)
  */
 export function doiFindings(entries) {
   const findings = []
-  const seen = new Map() // normalized doi -> first source
-  for (const { doi, source } of entries) {
+  const seen = new Map() // normalized doi -> { id, source } of first holder
+  for (const { doi, source, id } of entries) {
     // Absent (null/undefined/empty string) is missing data, not a finding.
     // A present value of the wrong type is malformed, not missing.
     if (doi === null || doi === undefined || (typeof doi === 'string' && !doi.trim())) continue
@@ -68,10 +74,12 @@ export function doiFindings(entries) {
       findings.push(`malformed DOI "${doi}" in ${source}`)
       continue
     }
-    if (seen.has(normalized)) {
-      findings.push(`duplicate DOI ${normalized} in ${seen.get(normalized)} and ${source}`)
+    const first = seen.get(normalized)
+    if (first) {
+      const sameJournal = id !== undefined && first.id !== undefined && id === first.id
+      if (!sameJournal) findings.push(`duplicate DOI ${normalized} in ${first.source} and ${source}`)
     } else {
-      seen.set(normalized, source)
+      seen.set(normalized, { id, source })
     }
   }
   return findings
