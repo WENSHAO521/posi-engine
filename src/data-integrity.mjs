@@ -56,8 +56,14 @@ export function doiFindings(entries) {
   const findings = []
   const seen = new Map() // normalized doi -> first source
   for (const { doi, source } of entries) {
+    // Absent (null/undefined/empty string) is missing data, not a finding.
+    // A present value of the wrong type is malformed, not missing.
+    if (doi === null || doi === undefined || (typeof doi === 'string' && !doi.trim())) continue
+    if (typeof doi !== 'string') {
+      findings.push(`malformed DOI ${JSON.stringify(doi)} in ${source}: not a string`)
+      continue
+    }
     const normalized = normalizeDoi(doi)
-    if (normalized === null) continue // missing is not invalid, and not zero
     if (!isValidDoi(normalized)) {
       findings.push(`malformed DOI "${doi}" in ${source}`)
       continue
@@ -125,6 +131,9 @@ export function parseCsvRows(text) {
       rows.push(row); row = []
     } else field += ch
   }
+  // An unclosed quote swallows every following row into one field; that is
+  // a corrupt file, not a smaller valid one.
+  if (inQuotes) throw new Error('unterminated quoted field in CSV input')
   if (field !== '' || row.length > 0) { row.push(field); rows.push(row) }
   return rows.filter(r => r.some(cell => cell.trim() !== ''))
 }
