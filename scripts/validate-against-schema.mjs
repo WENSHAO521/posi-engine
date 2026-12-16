@@ -74,7 +74,7 @@ const doiEntries = []
 function collectJournalIdentity(obj, source, collection) {
   journalIdEntries.push({ id: obj.id, source, collection })
   for (const field of ['doi', 'DOI', 'sample_doi']) {
-    if (obj[field] !== undefined) doiEntries.push({ doi: obj[field], source: `${source} (${field})` })
+    if (obj[field] !== undefined) doiEntries.push({ doi: obj[field], source: `${source} (${field})`, id: obj.id })
   }
 }
 
@@ -130,7 +130,9 @@ try {
 try {
   const jsonlFiles = readdirSync(join(posiDataDir, 'journals/discovered')).filter(f => f.endsWith('.jsonl'))
   for (const f of jsonlFiles) {
-    const lines = readFileSync(join(posiDataDir, 'journals/discovered', f), 'utf-8').trim().split('\n')
+    // An empty batch file is a valid zero-record output (materialization
+    // scripts write one when there is nothing to write), not a parse error.
+    const lines = readFileSync(join(posiDataDir, 'journals/discovered', f), 'utf-8').split('\n').filter(l => l.trim())
     let count = 0
     for (const line of lines) {
       const obj = JSON.parse(line)
