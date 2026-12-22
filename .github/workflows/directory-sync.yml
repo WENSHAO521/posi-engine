@@ -7,7 +7,8 @@ name: Directory sync
 # Steps (the scripts are in scripts/directory/, moved unchanged from the website repository):
 #   1. export the discovered journals of posi-data as site-shaped records (export-site-records.mjs);
 #   2. discover new journals (DOAJ + OpenAlex), or with full_doaj the twice-monthly full DOAJ sync;
-#      normalise country codes, fill missing publishers from Crossref, recompute metadata quality scores,
+#      normalise country codes, fill missing publishers from Crossref, fill missing OpenAlex ids by ISSN
+#      (fill-openalex-ids.mjs), recompute metadata quality scores,
 #      and update the auto-PQF scores (new journals first, then the oldest, within a time budget);
 #   3. apply the changes to posi-data (apply-site-records.mjs): screening fields replaced, empty
 #      descriptive fields filled, new journals minted through the registry, nothing deleted, and a
@@ -111,6 +112,9 @@ jobs:
 
       - name: Fill missing publishers from Crossref
         run: node scripts/directory/enrich-publishers.mjs --write --budget-minutes 12
+
+      - name: Fill missing OpenAlex ids by ISSN
+        run: node scripts/directory/fill-openalex-ids.mjs --write --budget-minutes 10
 
       - name: Recalculate metadata quality scores
         run: node scripts/directory/calc-discovered-mqs.mjs
