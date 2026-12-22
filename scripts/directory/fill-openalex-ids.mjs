@@ -52,14 +52,15 @@ export function planFills(records, sourceByIssn) {
   let notFound = 0, notLookedUp = 0
   for (const r of needingIds(records)) {
     const issns = issnsOf(r)
-    if (issns.some((i) => !sourceByIssn.has(i))) { notLookedUp++; continue }
     const ids = [...new Set(issns.map((i) => sourceByIssn.get(i)).filter((id, k) => id && !isConflictingOpenAlexIssn(issns[k], id)))]
+    // A journal that is not filled itself (a lookup missing, two sources) still claims the sources its ISSNs resolve to.
+    for (const id of ids) claims.set(id, [...(claims.get(id) ?? []), r])
+    if (issns.some((i) => !sourceByIssn.has(i))) { notLookedUp++; continue }
     if (!ids.length) { notFound++; continue }
     if (ids.length > 1) { skipped.push({ journal_code: r.journal_code, reason: 'ISSNs resolve to different OpenAlex sources', source_ids: ids }); continue }
     const id = ids[0]
     if (taken.has(id)) { skipped.push({ journal_code: r.journal_code, reason: `source already held by ${taken.get(id)}`, source_ids: ids }); continue }
     want.set(r.id, id)
-    claims.set(id, [...(claims.get(id) ?? []), r])
   }
   const fills = new Map()
   for (const [recId, id] of want) {
