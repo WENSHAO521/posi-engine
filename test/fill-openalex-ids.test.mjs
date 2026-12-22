@@ -38,3 +38,10 @@ test('not found and not looked up are counted, not filled', () => {
 test('journals with an id or with no valid ISSN are not looked up', () => {
   assert.deepEqual(needingIds([rec('a', '1234-5678', null, 'S1'), rec('b', 'bad'), rec('c', '1234-567x')]).map((r) => r.journal_code), ['c'])
 })
+
+test('a journal that is not filled still claims its known sources', () => {
+  const records = [rec('a', '1000-0001'), rec('b', '1000-0001', '1000-0002')]
+  // b's other ISSN was not looked up, then resolves to a second source: a must not take S1 either way.
+  assert.equal(planFills(records, new Map([['1000-0001', 'S1']])).fills.size, 0)
+  assert.equal(planFills(records, new Map([['1000-0001', 'S1'], ['1000-0002', 'S2']])).fills.size, 0)
+})
