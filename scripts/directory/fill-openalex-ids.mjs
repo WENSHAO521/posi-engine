@@ -75,7 +75,7 @@ export function planFills(records, sourceByIssn) {
   return { fills, skipped, notFound, notLookedUp }
 }
 
-async function lookup(issn, apiKey) {
+export async function lookup(issn, apiKey) {
   for (let attempt = 1; attempt <= 4; attempt++) {
     const r = await fetchOpenAlexSourceByIssn(issn, { apiKey })
     if (r.status === 200) return { done: true, id: r.source?.id ?? null }

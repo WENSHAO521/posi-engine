@@ -109,11 +109,13 @@ map onto AJR-M's is in posi-data
 
 ## The yearly PQF review
 
-`.github/workflows/pqf-review.yml` runs on the 1st of each month. It finds the
-Core Collection journals whose PQF evaluation is a year old, or will be within
-45 days, computes an automated pre-score for each and lists them in an issue
-here (`scripts/pqf-review.mjs`). It changes no PQF score: the decision is
-editorial.
+`.github/workflows/pqf-review.yml` runs on the 1st of each month. It scores
+again (`src/core-pqf.mjs`, PQF v1.0) the Core Collection journals whose PQF is a
+year old, or will be within 45 days, and any with none yet. A complete score of
+70 or more that has not fallen by over 10 points is published through a
+posi-data pull request that merges itself; the others keep their published
+score and are listed in an issue here for an editorial decision. A source that
+does not answer never counts against a journal: it gets no score that month.
 
 ## Modules
 
