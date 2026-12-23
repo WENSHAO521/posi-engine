@@ -93,7 +93,7 @@ follow the calendar:
 | apply | a fresh file replaces the stored one in posi-data `evidence/` only if its source was reached; a run that reached nothing fails | `apply-evidence-refresh.mjs` |
 | AJR-E | `early_stage_rating` for Early-Stage journals, `not_applicable` with the current stage otherwise | `rerate-core-collection-ajr-e-1.1.mjs` |
 | AJR-M | `mature_rating` (posi-data `schema/rating.schema.json`) for Mature journals | `rate-mature.mjs` |
-| review | a pull request on posi-data, branch `ajr-rerate/<YYYY-MM>` | |
+| publish | a pull request on posi-data, branch `ajr-rerate/<YYYY-MM>`, merged once its checks pass; left open if they fail or the number of rated journals falls by over a quarter | |
 
 Nothing reaches posi-data without that pull request being merged. The
 workflow needs the `POSI_DATA_TOKEN` secret (push and pull requests on
@@ -106,6 +106,14 @@ everything else from the same evidence as AJR-E; how AJR-E's evidence items
 map onto AJR-M's is in posi-data
 [AJR-M-1.0-SPEC.md](https://github.com/WENSHAO521/posi-data/blob/master/AJR-M-1.0-SPEC.md)
 § 11. The Core Collection has no Mature journal before December 2029.
+
+## The yearly PQF review
+
+`.github/workflows/pqf-review.yml` runs on the 1st of each month. It finds the
+Core Collection journals whose PQF evaluation is a year old, or will be within
+45 days, computes an automated pre-score for each and lists them in an issue
+here (`scripts/pqf-review.mjs`). It changes no PQF score: the decision is
+editorial.
 
 ## Modules
 
