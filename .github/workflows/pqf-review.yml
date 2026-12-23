@@ -1,0 +1,60 @@
+name: PQF yearly review
+
+# Core Collection certification is reassessed once a year. On the 1st of each
+# month this finds the journals whose PQF evaluation is a year old, or will be
+# within 45 days, gathers their evidence again, computes the automated pre-score
+# and puts the list in one open issue here (scripts/pqf-review.mjs). With
+# nothing due it does nothing. It never changes a PQF score or a certification:
+# by the published editorial policy that is an editorial decision.
+# A failed run opens an issue here (scripts/global/alert.sh).
+
+on:
+  schedule:
+    - cron: '10 4 1 * *'   # 1st of each month, 04:10 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: pqf-review
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: 'PQF yearly review due (Core Collection)'
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Check out posi-data (read only)
+        uses: actions/checkout@v5
+        with:
+          repository: WENSHAO521/posi-data
+          path: posi-data
+          sparse-checkout: corpus
+
+      - name: Prepare the reviews due
+        run: node scripts/pqf-review.mjs --corpus posi-data/corpus/core-collection.json > review.md
+
+      - name: Open or update the issue
+        run: |
+          set -euo pipefail
+          if [ ! -s review.md ]; then echo "No PQF review due" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          cat review.md >> "$GITHUB_STEP_SUMMARY"
+          NUM=$(gh issue list --state open --limit 200 --json number,title -q 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$NUM" ]; then gh issue comment "$NUM" --body-file review.md; else gh issue create --title "$TITLE" --body-file review.md; fi
+
+      - name: Alert on failure
+        if: failure()
+        env:
+          ALERT_TITLE: 'PQF yearly review: run needs attention'
+        run: scripts/global/alert.sh "Preparing the yearly PQF reviews failed."

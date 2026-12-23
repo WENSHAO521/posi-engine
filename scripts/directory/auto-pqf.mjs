@@ -43,6 +43,7 @@
 
 import { readFileSync, writeFileSync } from 'fs'
 import { resolve } from 'path'
+import { pathToFileURL } from 'url'
 
 import { loadDiscovered, saveDiscovered, autoPqf } from './lib/discovered-store.mjs'
 const WRITE = process.argv.includes('--write')
@@ -384,6 +385,42 @@ async function runBatch(items, fn, concurrency) {
   return results
 }
 
+// Everything one journal is scored on: { id, code, issnOnline, issnPrint,
+// openalex_source_id, article_count, website_url } plus the evidence found.
+async function gatherEvidence(j) {
+  const issn = j.issnOnline ?? j.issnPrint
+  const [siteFromCrawl, sitemapOk, robotsOk, sampleDoi, openAlexStats] = await Promise.all([
+    crawlJournalSite(j.website_url),
+    checkSitemap(j.website_url),
+    checkRobots(j.website_url),
+    issn ? fetchSampleDoi(issn) : null,
+    issn ? fetchOpenAlexStats(issn) : null,
+  ])
+  const [crSample, doiResolves, openCitationsCount] = await Promise.all([
+    fetchCrossrefWorkSample(sampleDoi),
+    checkDoiResolves(sampleDoi),
+    fetchOpenCitationsSample(sampleDoi),
+  ])
+  // Direct crawl failed (bot-blocked site, dead link, no website_url at all) —
+  // fall back to DOAJ's public bibjson as a disclosed, lower-confidence signal.
+  let site = siteFromCrawl
+  let usedDoajFallback = false
+  if (!site) {
+    site = await fetchDoajFallback(issn)
+    usedDoajFallback = !!site
+  }
+  process.stderr.write(usedDoajFallback ? 'd' : '.')
+  return { ...j, site, usedDoajFallback, sitemapOk, robotsOk, crSample, doiResolves, openAlexStats, openCitationsCount }
+}
+
+/** The automated pre-score of one journal, or null when no evidence could be read. */
+export async function prescoreJournal(j) {
+  const e = await gatherEvidence(j)
+  if (!e.site) return null
+  const journal = { article_count: j.article_count, issn_online: j.issnOnline, issn_print: j.issnPrint, openalex_source_id: j.openalex_source_id }
+  return { ...computeAutoPqf({ ...e, journal }), usedDoajFallback: e.usedDoajFallback }
+}
+
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 async function main() {
@@ -394,31 +431,7 @@ async function main() {
   const unscored = records.filter(r => !r.auto_pqf).length
   console.log(`Found ${allListed.length} DISCOVERED_JOURNALS, ${unscored} not yet scored (scoring prioritizes direct verification; DOAJ used only as a disclosed fallback when a site can't be crawled, never as an eligibility filter)${LIMIT ? ` — processing at most ${listed.length}` : ''}${DEADLINE < Infinity ? `, within a ${process.argv[budgetIdx + 1]}-minute budget` : ''}. Unscored first, then oldest scores.\n`)
 
-  const results = await runBatch(listed, async (j) => {
-    const issn = j.issnOnline ?? j.issnPrint
-    const [siteFromCrawl, sitemapOk, robotsOk, sampleDoi, openAlexStats] = await Promise.all([
-      crawlJournalSite(j.website_url),
-      checkSitemap(j.website_url),
-      checkRobots(j.website_url),
-      issn ? fetchSampleDoi(issn) : null,
-      issn ? fetchOpenAlexStats(issn) : null,
-    ])
-    const [crSample, doiResolves, openCitationsCount] = await Promise.all([
-      fetchCrossrefWorkSample(sampleDoi),
-      checkDoiResolves(sampleDoi),
-      fetchOpenCitationsSample(sampleDoi),
-    ])
-    // Direct crawl failed (bot-blocked site, dead link, no website_url at all) —
-    // fall back to DOAJ's public bibjson as a disclosed, lower-confidence signal.
-    let site = siteFromCrawl
-    let usedDoajFallback = false
-    if (!site) {
-      site = await fetchDoajFallback(issn)
-      usedDoajFallback = !!site
-    }
-    process.stdout.write(usedDoajFallback ? 'd' : '.')
-    return { ...j, site, usedDoajFallback, sitemapOk, robotsOk, crSample, doiResolves, openAlexStats, openCitationsCount }
-  }, CONCURRENCY)
+  const results = await runBatch(listed, gatherEvidence, CONCURRENCY)
   console.log('\n')
 
   let scored = 0
@@ -450,4 +463,6 @@ async function main() {
   }
 }
 
-main().catch(err => { console.error(err); process.exit(1) })
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main().catch(err => { console.error(err); process.exit(1) })
+}

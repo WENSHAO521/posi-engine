@@ -19,7 +19,10 @@ name: Monthly AJR rerate
 #      then rates Mature journals with AJR-M (rate-mature.mjs ->
 #      mature_rating);
 #   3. opens (or updates) a pull request on posi-data with the result, branch
-#      ajr-rerate/<YYYY-MM>, for review before it reaches the site.
+#      ajr-rerate/<YYYY-MM>, and merges it once posi-data's checks pass. If
+#      the number of officially rated journals fell by more than a quarter,
+#      the pull request is left open and the run fails, so that a bad crawl
+#      does not reach the site.
 #
 # Schedule: the 7th of each month, after journal-directory.yml (4th-6th).
 #
@@ -192,6 +195,26 @@ jobs:
           else
             gh pr edit "$BRANCH" --body-file ../pr-body.md
           fi
+          # Officially rated journals before (the parent commit) and after.
+          COUNT='[.[] | select(.early_stage_rating.rating_status == "official" or .mature_rating.rating_status == "official")] | length'
+          BEFORE=$(git show HEAD~1:corpus/core-collection.json | jq "$COUNT")
+          AFTER=$(jq "$COUNT" corpus/core-collection.json)
+          echo "Officially rated: $BEFORE before, $AFTER after"
+          if [ $((AFTER * 4)) -lt $((BEFORE * 3)) ]; then
+            echo "::error::Officially rated journals fell from $BEFORE to $AFTER; the pull request is left open for review"; exit 1
+          fi
+          # Merge once posi-data's checks on the pull request pass (about a minute); up to 20 minutes.
+          for i in $(seq 1 40); do
+            sleep 30
+            STATE=$(gh pr view "$BRANCH" --json statusCheckRollup -q '[.statusCheckRollup[] | (.conclusion // .state // "")]
+              | if length == 0 then "none"
+                elif any(. == "FAILURE" or . == "ERROR" or . == "CANCELLED" or . == "TIMED_OUT" or . == "ACTION_REQUIRED") then "fail"
+                elif all(. == "SUCCESS" or . == "SKIPPED" or . == "NEUTRAL") then "ok" else "wait" end')
+            echo "checks: $STATE"
+            if [ "$STATE" = ok ]; then gh pr merge "$BRANCH" --merge; exit 0; fi
+            if [ "$STATE" = fail ]; then echo "::error::posi-data's checks failed on the rerate pull request; left open"; exit 1; fi
+          done
+          echo "::error::posi-data's checks did not finish within 20 minutes; the pull request is left open"; exit 1
 
       - name: Alert on failure
         if: failure()
