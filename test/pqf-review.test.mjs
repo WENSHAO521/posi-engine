@@ -12,6 +12,10 @@ test('a review is due a year after the evaluation, listed from --days before', (
   assert.deepEqual(late.map(r => [r.journal.posi_id, r.due, r.overdue]), [['A', '2027-08-11', true], ['B', '2027-10-09', false]])
 })
 
+test('a withdrawn journal is not reviewed', () => {
+  assert.deepEqual(dueReviews([{ ...j('A', '2026-08-11'), collection_status: 'withdrawn' }], '2027-09-01', 45), [])
+})
+
 test('an unreadable evaluation date stops the run', () => {
   assert.throws(() => dueReviews([j('A', 'soon')], '2027-01-01', 45), /invalid pqf\.evaluated_at/)
 })

@@ -20,6 +20,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { getPQFStatus } from '../src/evaluation.mjs'
+import { isWithdrawn } from '../src/withdrawn.mjs'
 import { prescoreJournal } from './directory/auto-pqf.mjs'
 
 const DAY = 86_400_000
@@ -30,6 +31,7 @@ export function dueReviews(journals, today, days) {
   if (Number.isNaN(now)) throw new Error(`invalid date "${today}"`)
   const due = []
   for (const journal of journals) {
+    if (isWithdrawn(journal)) continue
     const evaluated = journal.pqf?.evaluated_at
     if (!evaluated) continue // never evaluated: no yearly review to repeat
     const date = new Date(evaluated)
