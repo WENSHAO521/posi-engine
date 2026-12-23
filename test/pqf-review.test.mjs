@@ -60,6 +60,8 @@ test('scores a journal when every source answers; a missing page is an answer', 
 test('a rate-limited source or a refused home page gives no score', async () => {
   assert.deepEqual(await run({ 'crossref.org/works/': [429] }), { scores: null, missing: ['Crossref work'] })
   assert.deepEqual(await run({ 'https://j.example': [403] }), { scores: null, missing: ['home page (HTTP 403)'] })
+  assert.deepEqual(await run({ 'https://j.example': [404] }), { scores: null, missing: ['home page (HTTP 404)'] })
+  assert.deepEqual(await run({ opencitations: [403] }), { scores: null, missing: ['OpenCitations (HTTP 403)'] })
 })
 
 test('withPqf writes the figures derived from the score', () => {

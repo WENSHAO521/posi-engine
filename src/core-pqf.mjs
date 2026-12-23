@@ -10,7 +10,8 @@
  * server error) as "criterion not met", so one failed Crossref call cost up to
  * 19 points (POSI-J-028380 scored 87, then 68 two minutes later, 2026-12-23).
  * Here a failed request is retried and then reported in `missing`; a score
- * exists only when every source answered. A 404 is an answer: not met.
+ * exists only when every source answered. "Not found" is an answer (not met); a
+ * refusal such as 403 is not.
  */
 import { computeAutoPqf } from '../scripts/directory/auto-pqf.mjs'
 
@@ -60,6 +61,8 @@ export async function scoreCoreJournal(journal, { fetchImpl = fetch, wait = ms =
   const get = async (name, url, extra = {}) => {
     const r = await ask(url, { ...opts, ...extra })
     if (!r) missing.push(name)
+    // Only "not found" is evidence of absence; a refusal (403 …) says nothing.
+    else if (!r.ok && r.status !== 404 && r.status !== 410) missing.push(`${name} (HTTP ${r.status})`)
     return r
   }
   const issn = journal.issn_online ?? journal.issn_print
@@ -75,9 +78,10 @@ export async function scoreCoreJournal(journal, { fetchImpl = fetch, wait = ms =
     get('OpenAlex', `https://api.openalex.org/sources?filter=issn:${issn}&select=id&${MAILTO}${openAlexKey ? `&api_key=${openAlexKey}` : ''}`, { json: true }),
     get('Crossref works', `https://api.crossref.org/journals/${issn}/works?rows=1&select=DOI&${MAILTO}`, { json: true }),
   ])
-  // A home page that refuses the crawler says nothing about the journal's policies.
-  if (home && !home.ok) missing.push(`home page (HTTP ${home.status})`)
-  if (openAlex && !openAlex.ok) missing.push(`OpenAlex (HTTP ${openAlex.status})`)
+  // These two always exist, so for them "not found" is a failure as well.
+  for (const [name, r] of [['home page', home], ['OpenAlex', openAlex]]) {
+    if (r?.status === 404 || r?.status === 410) missing.push(`${name} (HTTP ${r.status})`)
+  }
 
   const doi = works?.body?.message?.items?.[0]?.DOI ?? null
   let work = null, resolves = null, citations = null
