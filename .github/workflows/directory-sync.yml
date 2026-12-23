@@ -129,6 +129,9 @@ jobs:
             --baseline work/baseline.json --records work/discovered-journals.json --report-dir work/apply-report | tee work/apply-summary.json
           if [ -f work/apply-report/summary.json ]; then { echo '```json'; cat work/apply-report/summary.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
 
+      - name: Fill missing OpenAlex ids of Core Collection journals
+        run: node scripts/directory/fill-core-openalex-ids.mjs --data posi-data --directory work/discovered-journals.json --write
+
       - name: Validate posi-data
         run: |
           npm ci
@@ -154,7 +157,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          git add -A journals screening registry audits
+          git add -A journals screening registry audits corpus/core-collection.json
           git commit -m "Directory sync $(date -u +%Y-%m-%d)"
           git push --force origin "$BRANCH"
           {

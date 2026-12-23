@@ -337,7 +337,7 @@ function scoreRif(site) {
   return clamp(s, 5)
 }
 
-function computeAutoPqf({ site, journal, crSample, sitemapOk, robotsOk, doiResolves, openAlexStats, openCitationsCount }) {
+export function computeAutoPqf({ site, journal, crSample, sitemapOk, robotsOk, doiResolves, openAlexStats, openCitationsCount }) {
   const jtf = scoreJtf(site)
   const mqf = scoreMqf(journal, crSample)
   const egf = scoreEgf(site)
@@ -411,14 +411,6 @@ async function gatherEvidence(j) {
   }
   process.stderr.write(usedDoajFallback ? 'd' : '.')
   return { ...j, site, usedDoajFallback, sitemapOk, robotsOk, crSample, doiResolves, openAlexStats, openCitationsCount }
-}
-
-/** The automated pre-score of one journal, or null when no evidence could be read. */
-export async function prescoreJournal(j) {
-  const e = await gatherEvidence(j)
-  if (!e.site) return null
-  const journal = { article_count: j.article_count, issn_online: j.issnOnline, issn_print: j.issnPrint, openalex_source_id: j.openalex_source_id }
-  return { ...computeAutoPqf({ ...e, journal }), usedDoajFallback: e.usedDoajFallback }
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────

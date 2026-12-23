@@ -1,17 +1,25 @@
 name: PQF yearly review
 
 # Core Collection certification is reassessed once a year. On the 1st of each
-# month this finds the journals whose PQF evaluation is a year old, or will be
-# within 45 days, gathers their evidence again, computes the automated pre-score
-# and puts the list in one open issue here (scripts/pqf-review.mjs). With
-# nothing due it does nothing. It never changes a PQF score or a certification:
-# by the published editorial policy that is an editorial decision.
-# A failed run opens an issue here (scripts/global/alert.sh).
+# month scripts/pqf-review.mjs scores again (PQF v1.0) the journals whose last
+# evaluation is a year old, or will be within 45 days, and any with none yet.
+#   - A complete score of 70 or more that has not fallen by over 10 points is
+#     written through a posi-data pull request, merged once its checks pass.
+#   - Every other journal keeps its published score and is listed in one open
+#     issue here: by the published policy that is an editorial decision.
+# Certification itself is never changed here.
+# Needs the POSI_DATA_TOKEN secret (see ajr-rerate.yml). A failed run opens an
+# issue here (scripts/global/alert.sh).
 
 on:
   schedule:
     - cron: '10 4 1 * *'   # 1st of each month, 04:10 UTC
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Journal codes to score now, due or not (comma-separated; empty = the reviews due)'
+        required: false
+        default: ''
 
 concurrency:
   group: pqf-review
@@ -24,10 +32,11 @@ permissions:
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
-      TITLE: 'PQF yearly review due (Core Collection)'
+      TITLE: 'PQF yearly review: journals that need an editor'
+      ONLY: ${{ inputs.only }}
     steps:
       - uses: actions/checkout@v5
 
@@ -35,26 +44,65 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Check out posi-data (read only)
+      - name: Check out posi-data
         uses: actions/checkout@v5
         with:
           repository: WENSHAO521/posi-data
           path: posi-data
-          sparse-checkout: corpus
+          token: ${{ secrets.POSI_DATA_TOKEN }}
 
-      - name: Prepare the reviews due
-        run: node scripts/pqf-review.mjs --corpus posi-data/corpus/core-collection.json > review.md
-
-      - name: Open or update the issue
+      - name: Score the reviews due
+        env:
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
         run: |
           set -euo pipefail
-          if [ ! -s review.md ]; then echo "No PQF review due" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
-          cat review.md >> "$GITHUB_STEP_SUMMARY"
+          node scripts/pqf-review.mjs --corpus posi-data/corpus/core-collection.json --write --report review.md ${ONLY:+--only "$ONLY"} | tee scores.txt
+          { echo '```'; cat scores.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: List the journals that need an editor
+        run: |
+          set -euo pipefail
+          [ -s review.md ] || exit 0
           NUM=$(gh issue list --state open --limit 200 --json number,title -q 'map(select(.title == env.TITLE)) | .[0].number // empty')
           if [ -n "$NUM" ]; then gh issue comment "$NUM" --body-file review.md; else gh issue create --title "$TITLE" --body-file review.md; fi
+
+      - name: Publish the accepted scores on posi-data
+        env:
+          GH_TOKEN: ${{ secrets.POSI_DATA_TOKEN }}
+        working-directory: posi-data
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain)" ]; then echo "No score to publish"; exit 0; fi
+          MONTH=$(date -u +%Y-%m)
+          BRANCH="pqf-review/$MONTH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add corpus/core-collection.json
+          git commit -m "PQF yearly review $MONTH (Core Collection)"
+          git push --force origin "$BRANCH"
+          { echo "PQF scores from posi-engine's [pqf-review workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."; echo; echo '```'; cat ../scores.txt; echo '```'; } > ../pr-body.md
+          if [ "$(gh pr list --head "$BRANCH" --state open --json number -q length)" = "0" ]; then
+            gh pr create --head "$BRANCH" --base "$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name)" \
+              --title "PQF yearly review $MONTH (Core Collection)" --body-file ../pr-body.md
+          else
+            gh pr edit "$BRANCH" --body-file ../pr-body.md
+          fi
+          # Merge once posi-data's checks on the pull request pass (about a minute); up to 20 minutes.
+          for i in $(seq 1 40); do
+            sleep 30
+            STATE=$(gh pr view "$BRANCH" --json statusCheckRollup -q '[.statusCheckRollup[] | (.conclusion // .state // "")]
+              | if length == 0 then "none"
+                elif any(. == "FAILURE" or . == "ERROR" or . == "CANCELLED" or . == "TIMED_OUT" or . == "ACTION_REQUIRED") then "fail"
+                elif all(. == "SUCCESS" or . == "SKIPPED" or . == "NEUTRAL") then "ok" else "wait" end')
+            echo "checks: $STATE"
+            if [ "$STATE" = ok ]; then gh pr merge "$BRANCH" --merge; exit 0; fi
+            if [ "$STATE" = fail ]; then echo "::error::posi-data's checks failed on the PQF pull request; left open"; exit 1; fi
+          done
+          echo "::error::posi-data's checks did not finish within 20 minutes; the pull request is left open"; exit 1
 
       - name: Alert on failure
         if: failure()
         env:
           ALERT_TITLE: 'PQF yearly review: run needs attention'
-        run: scripts/global/alert.sh "Preparing the yearly PQF reviews failed."
+        run: scripts/global/alert.sh "The yearly PQF review failed."
