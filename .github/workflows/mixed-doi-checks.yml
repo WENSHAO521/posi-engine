@@ -1,0 +1,18 @@
+name: Mixed DOI checks
+# Temporary, only on this branch: the usual tests, and posi-data's branch against its schema
+on: {push: {branches: [claude/count-datacite-check]}}
+permissions: {contents: read}
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with: {path: posi-engine}
+      - uses: actions/checkout@v5
+        with: {repository: WENSHAO521/posi-data, ref: claude/count-datacite-articles, path: posi-data}
+      - uses: actions/setup-node@v5
+        with: {node-version: '22'}
+      - run: npm ci && npm test
+        working-directory: posi-engine
+      - run: node posi-engine/scripts/validate-against-schema.mjs posi-data
