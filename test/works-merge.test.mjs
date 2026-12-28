@@ -40,6 +40,11 @@ test('data sets, supplements and records without a title are not articles of a j
   assert.deepEqual(added(crossref, [deposit('10.5281/zenodo.1', undefined, { titles: [] })]), [])
 })
 
+test('a record titled like the journal itself is not an article', () => {
+  const items = [deposit('10.5281/zenodo.1', 'Journal of Mixed Studies'), deposit('10.5281/zenodo.2', 'On the Journal of Mixed Studies')]
+  assert.deepEqual(furtherDataciteArticles([], items, 'Journal of mixed studies').map(i => i.DOI), ['10.5281/zenodo.2'])
+})
+
 test('a record that is a form of another DOI is dependent; a Zenodo version of its own concept DOI is not', () => {
   const related = (relationType, relatedIdentifier, relatedIdentifierType = 'DOI') => ({ doi: '10.5281/zenodo.2', relatedIdentifiers: [{ relationType, relatedIdentifier, relatedIdentifierType }] })
   assert.equal(isDependentRecord(related('IsIdenticalTo', '10.63802/a.1')), true)

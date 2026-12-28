@@ -63,17 +63,21 @@ function titleKeys(item) {
  * `Text` and `Other` are supplements as often as articles here), not a copy
  * or supplement of another DOI, and with neither the DOI nor the title of a
  * work already counted. Of several versions of one deposit the first in the
- * list counts; `fetchAllDataciteWorks()` lists the newest first.
+ * list counts; `fetchAllDataciteWorks()` lists the newest first. A record
+ * titled like the journal itself is an issue or a cover page, not an article.
  * @param {object[]} crossrefItems - Crossref work-list items, with titles
  * @param {object[]} dataciteItems - from `dataciteToCrossrefItem()`
+ * @param {string} [journalTitle]
  * @returns {object[]}
  */
-export function furtherDataciteArticles(crossrefItems, dataciteItems) {
+export function furtherDataciteArticles(crossrefItems, dataciteItems, journalTitle = '') {
   const dois = new Set(crossrefItems.map(i => bareDoi(i.DOI)).filter(Boolean))
   const titles = new Set(crossrefItems.map(i => titleKey(i.title?.[0], i)).filter(Boolean))
+  const journal = normalizeTitle(journalTitle)
   const added = []
   for (const item of dataciteItems) {
     if (item._datacite_type !== 'JournalArticle' || item._dependent) continue
+    if (journal && normalizeTitle(item.title?.[0]) === journal) continue
     const doi = bareDoi(item.DOI)
     const keys = titleKeys(item)
     // Without a title there is no telling a copy from an article
@@ -92,10 +96,11 @@ export function furtherDataciteArticles(crossrefItems, dataciteItems) {
  * @param {{ status: number, totalResults: number|null, pagesFetched: number }} crossref
  * @param {object[]} crossrefItems
  * @param {{ status: number|null, totalResults: number|null, items: object[], pagesFetched: number }} datacite
+ * @param {string} [journalTitle]
  * @returns {{ items: object[], totalResults: number|null, pagesFetched: number, source: 'crossref'|'crossref+datacite', added: number }}
  */
-export function mergeDataciteWorks(crossref, crossrefItems, datacite) {
-  const added = datacite.status === 200 ? furtherDataciteArticles(crossrefItems, datacite.items) : []
+export function mergeDataciteWorks(crossref, crossrefItems, datacite, journalTitle) {
+  const added = datacite.status === 200 ? furtherDataciteArticles(crossrefItems, datacite.items, journalTitle) : []
   if (!added.length) {
     return { items: crossrefItems, totalResults: crossref.totalResults, pagesFetched: crossref.pagesFetched, source: 'crossref', added: 0 }
   }

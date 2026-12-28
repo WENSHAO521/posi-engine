@@ -300,7 +300,7 @@ async function processJournal(journal, { metricYear, window, rows, progressDir, 
     // again like after any transient failure; when that does not help, the
     // Crossref result stands and the note says so.
     const datacite = await fetchAllDataciteWorks(journalIssns(journal), { fromYear: window.startYear, untilYear: window.endYear, maxItems: PCS_MAX_WORKS_PER_JOURNAL, rows: 1000, maxAttempts: 3 })
-    const merged = mergeDataciteWorks(fetchResult, fetchResult.rawItems, datacite)
+    const merged = mergeDataciteWorks(fetchResult, fetchResult.rawItems, datacite, journal.title)
     fetchResult = { ...fetchResult, rawItems: merged.items, totalResults: merged.totalResults, pagesFetched: merged.pagesFetched }
     pcsSource = merged.source
     dataciteAdded = merged.added

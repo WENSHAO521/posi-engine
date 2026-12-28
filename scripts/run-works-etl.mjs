@@ -125,7 +125,7 @@ async function processJournal(journal, { concurrency, delayMs, doiCheckCount, ra
     const isCut = fetchResult.totalResults != null && fetchResult.items.length < fetchResult.totalResults
     const day = i => crossrefDateToIso(i.published) ?? crossrefDateToIso(i.issued) ?? ''
     const oldest = isCut ? fetchResult.items.map(day).filter(Boolean).sort()[0] ?? '' : ''
-    const merged = mergeDataciteWorks(fetchResult, fetchResult.items, { ...datacite, items: datacite.items.filter(i => day(i) >= oldest), totalResults: null })
+    const merged = mergeDataciteWorks(fetchResult, fetchResult.items, { ...datacite, items: datacite.items.filter(i => day(i) >= oldest), totalResults: null }, journal.title)
     if (merged.added) {
       fetchResult = { ...fetchResult, ...merged, items: merged.items.sort((a, b) => day(b).localeCompare(day(a))) }
       worksSource = merged.source
