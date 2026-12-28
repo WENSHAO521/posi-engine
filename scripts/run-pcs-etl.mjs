@@ -77,6 +77,7 @@
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, unlinkSync, rmSync } from 'fs'
 import { resolve, join } from 'path'
 import { createHash } from 'crypto'
+import { mergeDataciteWorks } from '../src/works-merge.mjs'
 import { fetchCrossrefWorksPage, fetchAllDataciteWorks, crossrefRequestStats, PCS_SELECT_FIELDS, PCS_MAX_WORKS_PER_JOURNAL } from '../src/works-fetch.mjs'
 import { normalizeCrossrefWorkForPcs, isInPcsWindow, pcsWindowForMetricYear } from '../src/pcs-resolver.mjs'
 import { calculatePcs, calculatePcsCoverage, PCS_METHODOLOGY_VERSION } from '../src/pcs.mjs'
@@ -278,6 +279,9 @@ async function processJournal(journal, { metricYear, window, rows, progressDir, 
   // DataCite (Zenodo included) are read from DataCite instead, marked by
   // pcs_source. A failed Crossref request is not a reason to switch.
   let pcsSource = 'crossref'
+  let dataciteAdded = 0
+  let dataciteStatus = null
+  let dataciteError = null
   const crossrefEmpty = fetchResult.status === 404 || (fetchResult.status === 200 && fetchResult.rawItems.length === 0 && !fetchResult.totalResults)
   if (crossrefEmpty) {
     for (const candidate of candidates) {
@@ -289,6 +293,19 @@ async function processJournal(journal, { metricYear, window, rows, progressDir, 
       pcsSource = 'datacite'
       break
     }
+  } else if (fetchResult.status === 200) {
+    // A journal can register part of its articles with DataCite (Zenodo
+    // included): those are added. A copy, supplement or older version is not
+    // (works-merge.mjs). If DataCite cannot be read, the journal is tried
+    // again like after any transient failure; when that does not help, the
+    // Crossref result stands and the note says so.
+    const datacite = await fetchAllDataciteWorks(journalIssns(journal), { fromYear: window.startYear, untilYear: window.endYear, maxItems: PCS_MAX_WORKS_PER_JOURNAL, rows: 1000, maxAttempts: 3 })
+    const merged = mergeDataciteWorks(fetchResult, fetchResult.rawItems, datacite)
+    fetchResult = { ...fetchResult, rawItems: merged.items, totalResults: merged.totalResults, pagesFetched: merged.pagesFetched }
+    pcsSource = merged.source
+    dataciteAdded = merged.added
+    dataciteStatus = datacite.status
+    if (datacite.status !== 200 && datacite.status !== 404) dataciteError = `status=${datacite.status} error=${datacite.error}`
   }
 
   if (fetchResult.status !== 200 && fetchResult.rawItems.length === 0) {
@@ -322,11 +339,12 @@ async function processJournal(journal, { metricYear, window, rows, progressDir, 
     pcs_items_with_citation_data: pcsResult.items_with_citation_data,
     pcs_coverage: coverage, excluded_outside_window: excludedOutsideWindow,
     pcs_source: pcsSource, pcs_source_retrieved_at: new Date().toISOString().slice(0, 10),
+    datacite_items_added: dataciteAdded, datacite_status: dataciteStatus, datacite_error: dataciteError,
     pcs_methodology_version: PCS_METHODOLOGY_VERSION,
     cells,
     note: fetchResult.status !== 200
       ? `partial fetch -- pagination stopped early (status=${fetchResult.status} error=${fetchResult.error}); pcs_coverage reflects the real shortfall, not a completed fetch`
-      : null,
+      : dataciteError ? `DataCite could not be read (${dataciteError}); articles registered there are not counted` : null,
   }
 }
 
@@ -361,8 +379,9 @@ const TRANSIENT_MAX_ATTEMPTS = 3
  * 404 (no works under the ISSN), other 4xx and a missing ISSN are real answers. */
 function isTransientFailure(result) {
   if (!result.issn_queried) return false
-  const s = result.fetch_status
-  return s == null || s === 408 || s === 429 || s >= 500
+  const isTransient = s => s == null || s === 408 || s === 429 || s >= 500
+  // Without DataCite's answer it is not known whether articles are missing
+  return isTransient(result.fetch_status) || (result.datacite_error != null && isTransient(result.datacite_status))
 }
 
 /** Stable shard of a journal id: 0..count-1. */
@@ -492,9 +511,9 @@ async function main() {
       const attempts = (existsSync(retryPath) ? JSON.parse(readFileSync(retryPath, 'utf-8')).attempts : 0) + 1
       clearProgress(progressDir, j.posi_id) // Crossref cursors expire; a retry starts the journal afresh
       if (attempts < TRANSIENT_MAX_ATTEMPTS) {
-        writeFileSync(retryPath, JSON.stringify({ attempts, last_status: result.fetch_status, last_error: result.fetch_error ?? result.note, at: new Date().toISOString() }))
+        writeFileSync(retryPath, JSON.stringify({ attempts, last_status: result.fetch_status, last_error: result.fetch_error ?? result.datacite_error ?? result.note, at: new Date().toISOString() }))
         processedSoFar++
-        console.log(`[${processedSoFar}/${targets.length - skipped}+${skipped} skipped] ${j.title} (${j.posi_id}) transient failure (status=${result.fetch_status}), attempt ${attempts} of ${TRANSIENT_MAX_ATTEMPTS}; will retry`)
+        console.log(`[${processedSoFar}/${targets.length - skipped}+${skipped} skipped] ${j.title} (${j.posi_id}) transient failure (status=${result.fetch_status}${result.datacite_error ? `, DataCite ${result.datacite_error}` : ''}), attempt ${attempts} of ${TRANSIENT_MAX_ATTEMPTS}; will retry`)
         return null
       }
       result.note = `${result.note ? result.note + '; ' : ''}gave up after ${attempts} attempts with transient failures`
@@ -531,6 +550,8 @@ async function main() {
     journals_with_partial_fetch: results.filter(r => r.fetch_status === 200 && r.pcs_coverage != null && r.pcs_coverage < 1).length,
     journals_with_zero_eligible_items: results.filter(r => r.pcs_eligible_items === 0).length,
     journals_with_pcs_computed: results.filter(r => r.pcs != null).length,
+    journals_with_datacite_items_added: results.filter(r => r.datacite_items_added > 0).length,
+    journals_with_datacite_error: results.filter(r => r.datacite_error).length,
     total_works_fetched: results.reduce((s, r) => s + (r.works_fetched ?? 0), 0),
     total_eligible_items: results.reduce((s, r) => s + (r.pcs_eligible_items ?? 0), 0),
     total_citation_count: results.reduce((s, r) => s + (r.pcs_citation_count ?? 0), 0),

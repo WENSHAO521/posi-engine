@@ -32,6 +32,8 @@
  * existing convention in this repo.
  */
 
+import { isDependentRecord } from './works-merge.mjs'
+
 const CROSSREF_BASE = 'https://api.crossref.org'
 const DEFAULT_MAILTO = 'posi@panorama-sg.com'
 
@@ -56,8 +58,10 @@ export const WORKS_SELECT_FIELDS = [
  * citation count. `is-referenced-by-count` is Crossref's real field name
  * for its aggregate citation count (verified live) and is the one field
  * WORKS_SELECT_FIELDS never requested — Article-Sample ETL v1 had no use
- * for it, but PCS's entire numerator comes from it. */
-export const PCS_SELECT_FIELDS = ['DOI', 'type', 'is-referenced-by-count', 'published', 'issued']
+ * for it, but PCS's entire numerator comes from it. `title` is only used to
+ * recognise repository copies among the journal's DataCite records
+ * (works-merge.mjs). */
+export const PCS_SELECT_FIELDS = ['DOI', 'type', 'is-referenced-by-count', 'published', 'issued', 'title']
 
 /**
  * @param {number|string|null} outcome - an HTTP status, or 'timeout'/'network_error'
@@ -267,7 +271,8 @@ function isoToDateParts(iso) {
  * work-list item, so `normalizeCrossrefWork()` and
  * `normalizeCrossrefWorkForPcs()` read it unchanged. Fields DataCite does
  * not have (archive) stay absent, so they score as missing, never as met.
- * `_source: 'datacite'` marks where the record came from.
+ * `_source: 'datacite'` marks where the record came from; `_datacite_type`
+ * and `_dependent` are what works-merge.mjs decides by.
  * @param {object} a
  */
 export function dataciteToCrossrefItem(a) {
@@ -278,6 +283,8 @@ export function dataciteToCrossrefItem(a) {
   const pages = [container.firstPage, container.lastPage].filter(Boolean).join('-')
   return {
     _source: 'datacite',
+    _datacite_type: general,
+    _dependent: isDependentRecord(a),
     DOI: a.doi ?? null,
     title: a.titles?.[0]?.title ? [a.titles[0].title] : [],
     author: (a.creators ?? []).filter(c => c?.nameType !== 'Organizational').map(c => {
@@ -304,15 +311,16 @@ export function dataciteToCrossrefItem(a) {
   }
 }
 
-/** DataCite query for the records that name `issn` as their container or as
- * an IsPartOf related identifier (how Zenodo registers a journal's deposits).
+/** DataCite query for the records that name `issn` (one, or a list of a
+ * journal's ISSNs) as their container or as an IsPartOf related identifier
+ * (how Zenodo registers a journal's deposits).
  * Zenodo registers every deposit twice, a concept DOI (HasVersion -> each
  * version) and a version DOI; the concept records are left out so an
  * article counts once. Checked live 2026-10-26: ISSN 2058-5519 has 1,956
  * records, 985 without the concept DOIs. */
 export function dataciteIssnQuery(issn, { fromYear, untilYear } = {}) {
   const clauses = [
-    `(relatedIdentifiers.relatedIdentifier:"${issn}" OR container.identifier:"${issn}")`,
+    `(${[issn].flat().map(i => `relatedIdentifiers.relatedIdentifier:"${i}" OR container.identifier:"${i}"`).join(' OR ')})`,
     'NOT relatedIdentifiers.relationType:HasVersion',
   ]
   if (fromYear || untilYear) clauses.push(`publicationYear:[${fromYear ?? '*'} TO ${untilYear ?? '*'}]`)
@@ -321,15 +329,16 @@ export function dataciteIssnQuery(issn, { fromYear, untilYear } = {}) {
 
 /**
  * Every DataCite record filed under a journal's ISSN, as Crossref-shaped
- * items (`dataciteToCrossrefItem`). Used when Crossref has no works under
- * the journal's ISSNs: journals that register DOIs with DataCite (Zenodo
- * included) are otherwise read as having published nothing. Same return
+ * items (`dataciteToCrossrefItem`). Read on its own when Crossref has no
+ * works under the journal's ISSNs: journals that register DOIs with DataCite
+ * (Zenodo included) are otherwise read as having published nothing. For a
+ * journal with works in both, works-merge.mjs picks what to add. Same return
  * shape as `fetchAllCrossrefWorks()`, with 404 meaning "DataCite has
  * nothing under this ISSN". Newest first by registration, paged by page
  * number (DataCite's cursor paging ignores the sort), which DataCite stops
  * at DATACITE_MAX_RECORDS; `totalResults` still reports the full count, so a
  * capped fetch shows as partial coverage, never as a smaller journal.
- * @param {string} issn
+ * @param {string|string[]} issn
  * @param {{ fromYear?: number, untilYear?: number, maxItems?: number, rows?: number,
  *   fetchImpl?: Function, timeoutMs?: number, maxAttempts?: number }} [opts]
  * @returns {Promise<{ status: number|null, totalResults: number|null, items: object[], error: string|null, pagesFetched: number }>}

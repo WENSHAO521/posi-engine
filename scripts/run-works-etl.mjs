@@ -45,10 +45,11 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs'
 import { resolve, join } from 'path'
-import { fetchAllCrossrefWorks, fetchAllDataciteWorks, checkDoiResolution, checkOaiPmhEndpoint } from '../src/works-fetch.mjs'
+import { mergeDataciteWorks } from '../src/works-merge.mjs'
+import { fetchAllCrossrefWorks, fetchAllDataciteWorks, DATACITE_MAX_RECORDS, checkDoiResolution, checkOaiPmhEndpoint } from '../src/works-fetch.mjs'
 import {
   normalizeCrossrefWork, selectArticleSample, deriveInfrastructureItemStatuses,
-  computePublicationWindowStats, deriveDepositTimeliness, WORKS_RESOLVER_METHODOLOGY_VERSION, excludeFutureWorks,
+  computePublicationWindowStats, deriveDepositTimeliness, WORKS_RESOLVER_METHODOLOGY_VERSION, excludeFutureWorks, crossrefDateToIso,
 } from '../src/works-resolver.mjs'
 import { assessArticleSampleAdequacy, TARGET_ARTICLE_SAMPLE_SIZE } from '../src/ajr-early-stage.mjs'
 import { withoutWithdrawn } from '../src/withdrawn.mjs'
@@ -114,6 +115,22 @@ async function processJournal(journal, { concurrency, delayMs, doiCheckCount, ra
       fetchResult = { ...datacite, items: articles, totalResults: datacite.totalResults == null ? null : Math.max(articles.length, datacite.totalResults - dropped) }
       worksSource = 'datacite'
     }
+  } else if (fetchResult.status === 200) {
+    // Articles the journal registered with DataCite instead are added; a copy,
+    // supplement or older version is not (works-merge.mjs). When Crossref's
+    // list was cut at its newest works, older DataCite ones stay out as well,
+    // or the older years would show only those.
+    const issns = [...new Set([journal.issn_online, journal.issn_print, ...(journal.issns ?? [])].filter(Boolean))]
+    const datacite = await fetchAllDataciteWorks(issns, { untilYear: Number(ratingDate.slice(0, 4)), maxItems: DATACITE_MAX_RECORDS, rows: 1000 })
+    const isCut = fetchResult.totalResults != null && fetchResult.items.length < fetchResult.totalResults
+    const day = i => crossrefDateToIso(i.published) ?? crossrefDateToIso(i.issued) ?? ''
+    const oldest = isCut ? fetchResult.items.map(day).filter(Boolean).sort()[0] ?? '' : ''
+    const merged = mergeDataciteWorks(fetchResult, fetchResult.items, { ...datacite, items: datacite.items.filter(i => day(i) >= oldest), totalResults: null })
+    if (merged.added) {
+      fetchResult = { ...fetchResult, ...merged, items: merged.items.sort((a, b) => day(b).localeCompare(day(a))) }
+      worksSource = merged.source
+    }
+    if (datacite.status !== 200 && datacite.status !== 404) console.warn(`  ${journal.posi_id}: DataCite could not be read (status=${datacite.status} error=${datacite.error}); articles registered there are not counted`)
   }
   if (fetchResult.status !== 200) {
     return {
@@ -155,7 +172,7 @@ async function processJournal(journal, { concurrency, delayMs, doiCheckCount, ra
 
   return {
     posi_id: journal.posi_id, journal_code: journal.journal_code, title: journal.title,
-    issn_queried: issn, crossref_status: worksSource === 'crossref' ? 200 : 404, works_source: worksSource,
+    issn_queried: issn, crossref_status: worksSource === 'datacite' ? 404 : 200, works_source: worksSource,
     total_results: totalResults, works_fetched: allArticles.length,
     article_sample: sample, sample_adequacy: sampleAdequacy,
     infrastructure_item_statuses: infrastructureItemStatuses,
@@ -225,6 +242,7 @@ async function main() {
     journals_with_sufficient_sample: results.filter(r => r.sample_adequacy.sufficient).length,
     journals_meeting_target_sample: results.filter(r => r.sample_adequacy.meets_target).length,
     journals_with_zero_works: results.filter(r => r.works_fetched === 0).length,
+    journals_with_datacite_items_added: results.filter(r => r.works_source === 'crossref+datacite').length,
     total_works_fetched: results.reduce((s, r) => s + r.works_fetched, 0),
     infrastructure_item_status_counts: (() => {
       const counts = {}
