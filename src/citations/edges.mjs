@@ -3,8 +3,10 @@
  * source kept as evidence. Totals from different sources are never added. Pure functions, no I/O.
  */
 import { createHash } from 'node:crypto'
+import { mintWorkId } from '../identity/work-identifiers.mjs'
 
 export const EDGE_SCHEMA_VERSION = 'EDGE-0.1'
+const edgeId = (citing, cited) => `POSI-C-${createHash('sha256').update(`${citing}>${cited}`).digest('hex').slice(0, 20)}`
 
 /**
  * @param {Iterable<{ citing: object, cited: object, source: string, source_record?: string|null, citing_date?: string|null }>} edges
@@ -23,7 +25,7 @@ export function uniteEdges(edges, registry, { observedAt }) {
     if (a === b) { dropped.self_loop++; return }
     const key = `${a}>${b}`
     const edge = united.get(key) ?? {
-      citation_edge_id: `POSI-C-${createHash('sha256').update(key).digest('hex').slice(0, 20)}`, citing_work_id: a, cited_work_id: b,
+      citation_edge_id: edgeId(a, b), citing_work_id: a, cited_work_id: b,
       citing_publication_date: null, source_records: [], first_observed_at: observedAt, last_verified_at: observedAt, verification_status: 'single_source',
       self_citation_status: 'not_checked', retraction_status: 'not_checked', anomaly_status: 'not_checked', schema_version: EDGE_SCHEMA_VERSION,
     }
@@ -40,4 +42,25 @@ export function sourceOverlap(edges) {
   const out = {}
   for (const e of edges) { const k = [...new Set(e.source_records.map(r => r.source))].sort().join('+'); out[k] = (out[k] ?? 0) + 1 }
   return out
+}
+
+/**
+ * The full record of one row of the citation graph (GRAPH-0.1). The graph files hold a relation as four numbers; what
+ * is the same for every relation of an edition (sources, dates) is in its graph.json, and is added here.
+ * @param {{ citing: number, cited: number, src: number }} row
+ * @param {{ sources: Record<string, { bit: number, version: string }>, observedAt: string, citing?: object, cited?: object }} edition
+ *   - `citing` and `cited`: the works' rows of journal-works, when they are in a journal
+ */
+export function graphEdgeRecord(row, { sources, observedAt, citing = null, cited = null }) {
+  const [a, b] = [row.citing, row.cited].map(w => mintWorkId(`openalex:W${w}`))
+  const records = Object.entries(sources).filter(([, s]) => row.src & s.bit).map(([source, s]) => ({ source, record: s.version }))
+  return {
+    citation_edge_id: edgeId(a, b), citing_work_id: a, cited_work_id: b, citing_openalex: `W${row.citing}`, cited_openalex: `W${row.cited}`,
+    citing_publication_date: citing?.d ?? null, cited_publication_date: cited?.d ?? null,
+    source_records: records, first_observed_at: observedAt, last_verified_at: observedAt,
+    match_confidence: 'exact', verification_status: records.length > 1 ? 'multiple_sources' : 'single_source', citation_type: 'reference_list',
+    self_citation_status: citing && cited ? (citing.j === cited.j ? 'journal_self_citation' : 'not_journal_self_citation') : 'not_checked',
+    retraction_status: [[citing, 'citing_retracted'], [cited, 'cited_retracted']].filter(([w]) => w?.retracted).map(([, s]) => s).join('+') || (citing && cited ? 'none' : 'not_checked'),
+    anomaly_status: 'not_checked', schema_version: EDGE_SCHEMA_VERSION,
+  }
 }
