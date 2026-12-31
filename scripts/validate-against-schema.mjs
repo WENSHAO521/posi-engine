@@ -40,6 +40,9 @@ import { issnIntegrityFindings, findingKey, journalCodeAliasConflicts, parseOpen
 import { duplicateJournalIdFindings, doiFindings, parseSupersessionCsv } from '../src/data-integrity.mjs'
 import { validateSupersessionRows } from '../src/migration/supersession.mjs'
 import { lineageFindings } from '../src/identity/journal-identity.mjs'
+import { taxonomyFindings } from '../src/subjects/taxonomy.mjs'
+import { TOPICS } from '../src/subjects/classify.mjs'
+import { governanceFindings } from '../src/governance.mjs'
 
 function arg(name, fallback = null) {
   const i = process.argv.indexOf(`--${name}`)
@@ -126,6 +129,23 @@ try {
   }
   console.log(`Checked titles of ${count} Core Collection journals`)
 } catch (e) { errors++; console.log('INVALID core-collection title check could not run:', e.message) }
+
+// taxonomy/psc: every version file is well formed, current.json names one that exists, and the level 3 draft defines
+// every code the shadow crosswalk uses.
+try {
+  const dir = join(posiDataDir, 'taxonomy/psc'), files = readdirSync(dir).filter(f => /^v.*\.json$/.test(f))
+  const validateCategory = ajv.compile(JSON.parse(readFileSync(join(posiDataDir, 'schema/category.schema.json'), 'utf-8')))
+  const current = JSON.parse(readFileSync(join(dir, 'current.json'), 'utf-8')).file
+  const problems = files.includes(current) ? [] : [`current.json names ${current}, which is not there`]
+  for (const f of files) {
+    const taxonomy = JSON.parse(readFileSync(join(dir, f), 'utf-8'))
+    for (const c of taxonomy.categories) if (!validateCategory(c)) problems.push(`${f} ${c.code}: ${JSON.stringify(validateCategory.errors)}`)
+    const targets = f === 'v1.1-draft.json' ? [...TOPICS.values()].map(t => t.psc).filter(Boolean) : []
+    problems.push(...taxonomyFindings(taxonomy, targets).map(p => `${f}: ${p}`))
+  }
+  for (const p of problems) { errors++; console.log(`INVALID taxonomy ${p}`) }
+  console.log(`Validated ${files.length} taxonomy files`)
+} catch (e) { errors++; console.log('INVALID taxonomy check could not run:', e.message) }
 
 // journals/discovered/*.jsonl
 try {
@@ -214,6 +234,42 @@ try {
     console.log(`Validated ${events.length} journal lineage event(s)`)
   }
 } catch (e) { errors++; console.log('INVALID journal lineage check could not run:', e.message) }
+
+// governance/: the methodology, related-party, decision and review registers against schema/governance.schema.json, and
+// against each other, the Core Collection and this engine's version constants (GOVERNANCE-1.0.md). A posi-data without
+// the schema has no governance registers yet; with the schema, every file must be there.
+try {
+  const schemaFile = join(posiDataDir, 'schema/governance.schema.json')
+  if (!existsSync(schemaFile)) {
+    console.log('No schema/governance.schema.json in this posi-data; governance registers not checked')
+  } else {
+    const schema = JSON.parse(readFileSync(schemaFile, 'utf-8'))
+    ajv.addSchema(schema)
+    const read = f => readFileSync(join(posiDataDir, 'governance', f), 'utf-8')
+    const load = (name, def) => {
+      const validate = ajv.getSchema(`${schema.$id}#/$defs/${def}`)
+      const items = name.endsWith('.jsonl') ? read(name).split('\n').filter(l => l.trim()).map(l => JSON.parse(l)) : [JSON.parse(read(name))]
+      for (const item of items) if (!validate(item)) { errors++; console.log(`INVALID governance/${name} ${item.decision_id ?? item.review_id ?? ''}:`, JSON.stringify(validate.errors)) }
+      return items
+    }
+    const before = errors
+    const [{ methods }] = load('methodologies.json', 'methodologies')
+    const [{ parties }] = load('related-parties.json', 'related_parties')
+    const decisions = load('decisions.jsonl', 'decision')
+    const reviews = load('reviews.jsonl', 'review')
+    const [status] = load('review-status.json', 'review_status')
+    // Contradictions are only worth reporting between files that have the right shape.
+    if (errors === before) {
+      const engineVersions = new Map()
+      for (const { engine_constant: c } of methods.filter(m => m.status === 'in_force' && m.engine_constant)) {
+        engineVersions.set(`${c.module}#${c.export}`, (await import(new URL(`../${c.module}`, import.meta.url)))[c.export])
+      }
+      const core = JSON.parse(readFileSync(join(posiDataDir, 'corpus/core-collection.json'), 'utf-8'))
+      for (const f of governanceFindings({ methods, parties, decisions, reviews, status, core, engineVersions })) { errors++; console.log(`INVALID governance ${f}`) }
+    }
+    console.log(`Checked governance registers: ${methods.length} methods, ${parties.length} related parties, ${decisions.length} decisions, ${reviews.length} independent reviews`)
+  }
+} catch (e) { errors++; console.log('INVALID governance check could not run:', e.message) }
 
 // metrics/**/*.json
 try {

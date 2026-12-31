@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { batchFiles, doiSql, edgesOfBatchSql, readBatchSql, titleHashSql, topicsOfBatchSql, worksOfBatchSql } from '../src/graph/openalex-sql.mjs'
 import { metaIdsSql, omidSql } from '../src/graph/opencitations-sql.mjs'
-import { canonEdgesSql, doiDuplicatesSql, eligibleSql, ELIGIBLE_TYPES, omidMapSql, unionSql, workCitationsSql } from '../src/graph/union-sql.mjs'
+import { canonEdgesSql, citingWorksSql, doiDuplicatesSql, eligibleSql, ELIGIBLE_TYPES, omidMapSql, unionSql, workCitationsSql } from '../src/graph/union-sql.mjs'
 import { fromCrossrefJournalYears, inventorySql, journalWorksSql, linkSources, suspectedDuplicatesSql } from '../src/graph/inventory.mjs'
 import { coverageBand, distributionSql, journalQuality, journalQualitySql, workStateSql, worksWithCitationsSql } from '../src/graph/quality.mjs'
 import { graphEdgeRecord } from '../src/citations/edges.mjs'
@@ -56,18 +56,21 @@ test('an OMID finds its work by DOI, then by OpenAlex number', async () => {
 })
 
 test('a relation is one row however many sources and records report it', async () => {
-  await db.run(`CREATE OR REPLACE TEMP TABLE oa AS SELECT * FROM (VALUES (20::BIGINT, 10::BIGINT, 2024), (20, 11, 2024), (40, 11, 2025), (10, 11, 2020)) t(citing, cited, y)`)
+  await db.run(`CREATE OR REPLACE TEMP TABLE cw AS SELECT * FROM (VALUES (20::BIGINT, 'article', false, false, 2024), (30, 'review', false, true, 2024), (40, 'dataset', false, false, 2025), (50, 'book', false, false, 2025), (60, 'article', true, false, 2025), (10, 'article', false, false, 2024)) t(w, ty, paratext, retracted, y)`)
+  await db.run(`CREATE OR REPLACE TEMP TABLE cjw AS SELECT * FROM (VALUES (20::BIGINT, 5::BIGINT, true, 2024), (30, 6, true, 2024)) t(w, j, eligible, y)`)
+  await db.run(`CREATE OR REPLACE TEMP TABLE citing AS ${citingWorksSql('cw', 'cjw', 'canon', 2021, 2026)}`)
+  assert.deepEqual(await db.rows('SELECT w, rec, countable FROM citing ORDER BY w'), [{ w: 20, rec: false, countable: true }, { w: 30, rec: false, countable: false }, { w: 40, rec: true, countable: false }, { w: 50, rec: false, countable: false }, { w: 60, rec: true, countable: false }])
+  await db.run(`CREATE OR REPLACE TEMP TABLE oa AS SELECT * FROM (VALUES (20::BIGINT, 10::BIGINT, 2024), (20, 11, 2024), (40, 11, 2025), (50, 11, 2025), (10, 11, 2020)) t(citing, cited, y)`)
   await db.run(`CREATE OR REPLACE TEMP TABLE oc AS SELECT * FROM (VALUES (20::BIGINT, 11::BIGINT, 2024), (30, 11, 2024)) t(citing, cited, y)`)
-  await db.run(`CREATE OR REPLACE TEMP TABLE edge AS ${unionSql(`(${canonEdgesSql('oa', 'canon')})`, 'oc')}`)
-  assert.deepEqual(await db.rows('SELECT citing, cited, src FROM edge ORDER BY citing'), [{ citing: 20, cited: 11, src: 3 }, { citing: 30, cited: 11, src: 2 }, { citing: 40, cited: 11, src: 1 }])
+  await db.run(`CREATE OR REPLACE TEMP TABLE edge AS ${unionSql(`(${canonEdgesSql('oa', 'canon')})`, 'oc', 'citing')}`)
+  assert.deepEqual(await db.rows('SELECT citing, cited, src, rec FROM edge ORDER BY citing'), [{ citing: 20, cited: 11, src: 3, rec: false }, { citing: 30, cited: 11, src: 2, rec: false }, { citing: 40, cited: 11, src: 1, rec: true }, { citing: 50, cited: 11, src: 1, rec: false }])
 })
 
-test('citations are split by year, source, journal and self-citation', async () => {
-  await db.run(`CREATE OR REPLACE TEMP TABLE citing AS SELECT * FROM (VALUES (20::BIGINT, 5::BIGINT, true, false), (30, 6, false, true)) t(w, j, countable, retracted)`)
+test('citations are split by year, source, journal and self-citation, and dataset records are not citations', async () => {
   await db.run(`CREATE OR REPLACE TEMP TABLE cited AS SELECT 11::BIGINT AS w, 5::BIGINT AS j`)
-  assert.deepEqual(await db.rows(workCitationsSql('edge', 'citing', 'cited')), [
-    { w: 11, cy: 2024, n: 2, n_openalex_only: 0, n_opencitations_only: 1, nj: 1, nj_self: 1, n_from_retracted: 1 },
-    { w: 11, cy: 2025, n: 1, n_openalex_only: 1, n_opencitations_only: 0, nj: 0, nj_self: 0, n_from_retracted: 0 },
+  assert.deepEqual(await db.rows(workCitationsSql('edge', 'cited')), [
+    { w: 11, cy: 2024, n: 2, n_openalex_only: 0, n_opencitations_only: 1, nj: 1, nj_self: 1, n_from_retracted: 1, n_records: 0 },
+    { w: 11, cy: 2025, n: 1, n_openalex_only: 1, n_opencitations_only: 0, nj: 0, nj_self: 0, n_from_retracted: 0, n_records: 1 },
   ])
 })
 
@@ -122,6 +125,7 @@ test('coverage carries its numerator and denominator, and a source that did not 
   assert.deepEqual(r.inventory, { state: 'OBSERVED_POSITIVE', of: 1, all: 4, ratio: 0.25 })
   assert.equal(journalQuality(q, undefined).inventory.state, 'SOURCE_UNAVAILABLE')
   assert.deepEqual(journalQuality(null, null), { state: 'NOT_INDEXED', eligible: null, inventory: { state: 'NOT_INDEXED' } })
+  assert.equal(journalQuality(null, null, true).state, 'NOT_APPLICABLE')
   assert.deepEqual([0.9, 0.75, 0.5, 0.49, null].map(coverageBand), ['high', 'standard', 'limited', 'insufficient', null])
   assert.equal((await db.rows(distributionSql('wwc', 2021, 2025))).reduce((n, x) => n + x.works, 0), 6)
 })

@@ -35,11 +35,13 @@ jobs:
           sparse-checkout: |
             schema
             corpus
+            governance
             journals
             metrics
             rankings
             scripts
             screening
+            taxonomy
             registry
             audits/data-quality/issn-integrity
 

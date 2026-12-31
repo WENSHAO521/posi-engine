@@ -9,7 +9,7 @@
  *   work-counts.parquet      each work published in the years given, with its citations and its observation state
  *   distribution.parquet     how many works share each count, by journal, year, type and subfield
  *   journal-quality.jsonl.gz one line per corpus journal: states and coverage, each with numerator and denominator
- *   quality.json             totals, and coverage by country of publisher and by kind of DOI
+ *   quality.json             totals, and coverage by language, by country of the journal and by kind of DOI
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -31,6 +31,7 @@ await db.parquet(distributionSql(`'${counts}'`, from, until), join(out, 'distrib
 
 const rows = new Map((await db.rows(journalQualitySql(`'${counts}'`, from, until))).map(r => [r.j, r]))
 const numbers = new Map((await db.rows(`SELECT DISTINCT corpus_id, j FROM '${arg('sources')}' WHERE corpus_id IS NOT NULL`)).map(r => [r.corpus_id, r.j]))
+const listed = new Set((await db.rows(`SELECT DISTINCT j FROM '${graph}/inventory.parquet'`)).map(r => r.j))
 let crossref = null
 if (arg('crossref-years')) {
   if (!JSON.parse(readFileSync(`${arg('crossref-years')}.state.json`, 'utf-8')).done) throw new Error('the Crossref year counts are incomplete')
@@ -50,7 +51,7 @@ function crossrefDois(entry) {
 const corpus = JSON.parse(gunzipSync(readFileSync(arg('corpus'))).toString('utf-8'))
 const tally = {}, bands = {}, country = {}
 const lines = corpus.map(e => {
-  const j = numbers.get(e.posi_id) ?? null, q = journalQuality(j == null ? null : rows.get(j) ?? null, crossrefDois(e))
+  const j = numbers.get(e.posi_id) ?? null, q = journalQuality(j == null ? null : rows.get(j) ?? null, crossrefDois(e), listed.has(j))
   tally[q.state] = (tally[q.state] ?? 0) + 1
   if (q.band) bands[q.band] = (bands[q.band] ?? 0) + 1
   if (q.eligible) {
@@ -64,7 +65,8 @@ const summary = {
   quality_version: QUALITY_VERSION, years: [from, until], corpus: corpus.length, journal_states: tally, coverage_bands: bands,
   work_states: Object.fromEntries((await db.rows(`SELECT state, count(*) AS n FROM '${counts}' GROUP BY 1 ORDER BY 2 DESC`)).map(r => [r.state, r.n])),
   by_doi: await db.rows(`SELECT CASE WHEN doi IS NULL THEN 'none' WHEN reg & 1 <> 0 THEN 'crossref' ELSE 'other_agency_or_unlisted' END AS kind, count(*) AS works, count(*) FILTER (n > 0) AS cited, sum(n)::BIGINT AS citations FROM '${counts}' WHERE eligible GROUP BY 1 ORDER BY 2 DESC`),
+  by_language: await db.rows(`SELECT coalesce(lang, 'unknown') AS language, count(*) AS works, count(*) FILTER (n > 0) AS cited, count(*) FILTER (doi IS NULL) AS no_doi, count(*) FILTER (state IN ('OBSERVED_POSITIVE', 'OBSERVED_ZERO')) AS observable FROM '${counts}' WHERE eligible GROUP BY 1 ORDER BY 2 DESC LIMIT 40`),
   by_country: Object.fromEntries(Object.entries(country).sort((a, b) => b[1].eligible - a[1].eligible).slice(0, 40)),
 }
 writeFileSync(join(out, 'quality.json'), JSON.stringify(summary, null, 2) + '\n')
-console.log(JSON.stringify({ ...summary, by_country: undefined }, null, 2))
+console.log(JSON.stringify({ ...summary, by_language: undefined, by_country: undefined }, null, 2))

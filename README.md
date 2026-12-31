@@ -117,6 +117,40 @@ posi-data pull request that merges itself; the others keep their published
 score and are listed in an issue here for an editorial decision. A source that
 does not answer never counts against a journal: it gets no score that month.
 
+## Governance checks
+
+posi-data's [GOVERNANCE-1.0.md](https://github.com/WENSHAO521/posi-data/blob/master/GOVERNANCE-1.0.md)
+sets the rules; `src/governance.mjs` holds the ones a program can check.
+
+- `scripts/validate-against-schema.mjs` checks the registers in posi-data's
+  `governance/`. A version constant here must be registered there first, or
+  every posi-data pull request fails, the automated ones included.
+- `scripts/governance/check-evaluation-changes.mjs` refuses a posi-data pull
+  request that changes a published evaluation without a routine run or a
+  recorded decision.
+- `scripts/governance/review-status.mjs` writes the independent-review status;
+  `build-review-package.mjs` prepares the materials for a reviewer.
+- `test/equal-treatment.test.mjs` fails if a scoring function reads who
+  publishes a journal.
+
+## PQF 2.0 (shadow)
+
+Specification: posi-data `PQF-2.0-SPEC.md`. PQF 1.0 stays in force and its
+monthly review is unchanged. `.github/workflows/pqf2-shadow.yml` runs PQF 2.0 on
+the Core Collection on the 3rd of each month and keeps the totals only; results
+that name journals are not published while the method is experimental.
+
+```bash
+# A reproducible sample, the shadow run (about 4 minutes for 280 journals), and PQF 1.0 beside it
+node scripts/pqf2-sample.mjs --posi-data ../posi-data --addresses out/addresses.jsonl
+node scripts/pqf2-sample.mjs --posi-data ../posi-data --out out/sample.jsonl --seed 2
+node scripts/pqf2-shadow.mjs --journals out/sample.jsonl --directory out/addresses.jsonl --out out/results.jsonl
+node scripts/pqf2-compare.mjs --journals out/sample.jsonl --results out/results.jsonl
+```
+
+`scripts/pqf2-ojs-defaults.mjs` rebuilds the fingerprints of Open Journal
+Systems' stock text, which is not a journal's own statement.
+
 ## Modules
 
 | Area | Modules |
@@ -125,6 +159,7 @@ does not answer never counts against a journal: it gets no score that month.
 | Citation indicators | `pnci.mjs` (PNCI-1.0), `pci.mjs` (PCI / PCI-5), `pcs.mjs` + `pcs-resolver.mjs` (PCS-1.0) |
 | Lifecycle ratings | `lifecycle.mjs`, `first-publication-date.mjs`, `ajr-early-stage.mjs` (AJR-E-1.2), `ajr-mature.mjs` (AJR-M-1.2), `ajr-e-rerate.mjs`, `ajr-m-rerate.mjs`, `shared-dimensions.mjs`, `evidence-coverage.mjs` |
 | Admission | `pqf.mjs` (evidence pre-screen; the public status is `getPQFStatus`) |
+| Admission (shadow) | `pqf2/`: PQF 2.0, one evidence record per criterion and no score. `criteria.mjs` (31 criteria), `terms.mjs` (wording in 18 languages), `crawl.mjs`, `page-text.mjs`, `assess.mjs`, `status.mjs` (reviews, appeals, expiry, outcome), `compare.mjs`. Not in force; writes nothing to posi-data |
 | Subjects | `psc-classify.mjs` (PSC-CROSSWALK), `cohort.mjs` |
 | Integrity and diagnostics | `citation-integrity.mjs`, `diagnostics.mjs` (MQS / IRS / CVI), `international-reach.mjs`: descriptive, never blended into a score |
 | Data acquisition | `works-fetch.mjs`, `works-resolver.mjs`, `evidence-*.mjs`, `output-history.mjs`, `crossref-document-type.mjs`, `openalex-document-type.mjs` |
@@ -132,6 +167,7 @@ does not answer never counts against a journal: it gets no score that month.
 | Data sources | `sources/capabilities.json` (what each source offers and what its terms allow), `sources/registry.mjs` (refuses a use the terms do not allow), `sources/client.mjs` (pacing, retries, circuit breaker, cache, provenance), `sources/adapters.mjs`, `observation.mjs` (why a value is missing; a failed request is never a zero) |
 | Work identity | `identity/work-identifiers.mjs` (POSI work ids; a DOI is one identifier among several), `identity/work-match.mjs` (matching without a DOI; the title alone never merges) |
 | Journal identity | `identity/journal-identity.mjs` (corpus entry to permanent id, successors of vanished keys, lineage) |
+| Subjects (shadow) | `subjects/classify.mjs` (journal and publication subjects from OpenAlex topic ids, level 3, weights, reviews, settling between editions), `subjects/openalex-topics.csv` (topic to PSC), `subjects/lcc.mjs` (DOAJ labels, for checking only). The published categories still come from `psc-classify.mjs` |
 | Citation relations | `citations/edges.mjs` (one relation per pair of works, every source kept as evidence) |
 | Citation graph (experimental) | `graph/openalex-sql.mjs`, `graph/opencitations-sql.mjs` (reading the bulk data), `graph/union-sql.mjs` (GRAPH-0.1), `graph/inventory.mjs` (INVENTORY-0.1), `graph/quality.mjs` (QUALITY-0.1), `scripts/graph/`; run by `citation-graph.yml` |
 | Identity | `migration/` (normalize, dedupe, mint, supersession), `showjcr/` (bibliographic identity cross-check only) |
@@ -171,6 +207,10 @@ node scripts/identity/resolve-corpus-identities.mjs --corpus corpus.json.gz --pr
 
 # Accuracy of work matching on labelled pairs from live sources
 node scripts/identity/evaluate-work-match.mjs --works openalex-works.jsonl --out out/match
+
+# Shadow subject classification, then its agreement with DOAJ's editors (journal list from https://doaj.org/csv)
+node scripts/subjects/classify-journals.mjs --corpus corpus.json.gz --sources raw/openalex-sources-raw.jsonl --out out/subjects
+node scripts/subjects/check-against-doaj.mjs --subjects out/subjects/journal-subjects.jsonl --corpus corpus.json.gz --doaj doaj.csv
 
 # Validate a posi-data checkout against its schemas
 node scripts/validate-against-schema.mjs ../posi-data

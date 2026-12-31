@@ -21,5 +21,5 @@ const JW = `(SELECT w, j, d::VARCHAR AS d, retracted, doi FROM '${graph}/journal
 const cited = await db.one(`SELECT * FROM ${JW} WHERE ${w ? `w = ${w.slice(1)}` : `doi = '${doi.replace(/'/g, "''")}'`}`)
 if (!cited) { console.error('No journal in the inventory holds this work.'); process.exit(1) }
 const file = join(graph, `edges-${String(cited.w % info.buckets).padStart(2, '0')}.parquet`)
-const rows = await db.rows(`SELECT e.citing, e.cited, e.src, k.w IS NOT NULL AS known, k.j, k.d, k.retracted FROM '${file}' e LEFT JOIN ${JW} k ON k.w = e.citing WHERE e.cited = ${cited.w} ORDER BY e.citing`)
+const rows = await db.rows(`SELECT e.citing, e.cited, e.src, e.rec, k.w IS NOT NULL AS known, k.j, k.d, k.retracted FROM '${file}' e LEFT JOIN ${JW} k ON k.w = e.citing WHERE e.cited = ${cited.w} ORDER BY e.citing`)
 for (const r of rows) console.log(JSON.stringify(graphEdgeRecord(r, { sources, observedAt: info.observed_at, citing: r.known ? r : null, cited })))
