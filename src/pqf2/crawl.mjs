@@ -218,11 +218,13 @@ export async function crawlJournal(journal, { fetchImpl = fetch, wait = ms => ne
   collect(home)
   // Open Journal Systems keeps its policies at fixed addresses, linked or not.
   if (/open journal systems|pkp_|\/index\.php\/[^/"']+\/about/i.test(home.html)) {
-    const about = home.parsed.links.map(l => /^(https?:\/\/[^?#]+?)\/about(?:\/|$|\?)/i.exec(l.url)?.[1]).find(Boolean)
+    // On a shared host the front page may link to a neighbour's pages first.
+    const own = url => hostOf(url) === hostOf(home.final_url) && inJournalSection(url, home.final_url, siblings)
+    const about = home.parsed.links.filter(l => own(l.url)).map(l => /^(https?:\/\/[^?#]+?)\/about(?:\/|$|\?)/i.exec(l.url)?.[1]).find(Boolean)
     const base = about ?? home.final_url.replace(/\/(index|home)?\/*$/i, '')
     for (const [path, criteria] of [['/about', []], ['/about/submissions', ['PQF2-AT-2']], ['/about/editorialTeam', ['PQF2-EG-2']], ['/about/contact', ['PQF2-PA-2']]]) {
       const url = base + path
-      if (!done.has(key(url)) && !queue.has(key(url)) && hostOf(url) === hostOf(home.final_url)) queue.set(key(url), { url, criteria, hub: path === '/about', guessed: true })
+      if (!done.has(key(url)) && !queue.has(key(url)) && own(url)) queue.set(key(url), { url, criteria, hub: path === '/about', guessed: true })
     }
   }
 

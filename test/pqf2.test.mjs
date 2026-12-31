@@ -111,6 +111,10 @@ test('a site that refuses, fails or cannot be read is never taken as a journal w
     assert.deepEqual(r.outcome.no_public_evidence, [])
     assert.equal(r.by['PE-1'].reason, reason)
   }
+  const empty = await run({ '/': '' })
+  assert.equal(empty.readable, false)
+  assert.equal(empty.by['PE-1'].reason, 'page_not_readable')
+  assert.equal(empty.outcome.status, 'review_required')
   assert.equal((await run({}, { website_url: null })).by['PE-1'].reason, 'no_website_address')
   assert.equal((await run({ '/': page('App', '<div id="root"></div>') })).by['PE-1'].reason, 'page_needs_browser')
   const blocked = await run({ ...FULL, '/robots.txt': 'User-agent: *\nDisallow: /' })
@@ -161,6 +165,17 @@ test('another journal’s pages on the same platform do not count', async () => 
   const asked = []
   await run({ '/a': page('A', `<a href="/b/ethics">Publication ethics</a><p>${filler}</p>`), '/b/ethics': FULL['/ethics'] }, { website_url: `${HOME}a` }, { asked, siblings: [`${HOME}b`] })
   assert.equal(asked.some(u => u.includes('/b/')), false)
+})
+
+test('fixed Open Journal Systems addresses are taken from this journal, not from a neighbour its front page links to', async () => {
+  const asked = []
+  const r = await run({
+    '/index.php/mine': page('Mine', `<p>Open Journal Systems</p><a href="/index.php/other/about">Our other journal</a> <a href="/index.php/mine/about">About</a><p>${filler}</p>`),
+    '/index.php/mine/about': FULL['/aims'], '/index.php/other/about': FULL['/ethics'], '/index.php/other/about/editorialTeam': FULL['/board'],
+  }, { website_url: `${HOME}index.php/mine` }, { asked, siblings: [`${HOME}index.php/other`] })
+  assert.equal(asked.some(u => u.includes('/other')), false)
+  assert.ok(asked.some(u => u.endsWith('/mine/about/editorialTeam')))
+  for (const id of ['EG-2', 'PE-1']) assert.notEqual(r.by[id].status, 'verified')
 })
 
 test('a page cannot send the reader into a private network', async () => {
