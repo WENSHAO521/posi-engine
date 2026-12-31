@@ -16,7 +16,7 @@ import { openDuck } from '../graph/duck.mjs'
 import { calculateCitationQuartile, calculatePercentile, calculatePOSIZone, rankWithTies } from '../../src/evaluation.mjs'
 import { relatedPartyOf } from '../../src/governance.mjs'
 import { groupsSql, normalizedImpactSql, normalizedItemsSql, subjectItemsSql } from '../../src/indicators/indicators-sql.mjs'
-import { compare, migration, quantile } from '../../src/ranking2/compare.mjs'
+import { compare as compareAll, migration, quantile } from '../../src/ranking2/compare.mjs'
 import { percentileAmong } from '../../src/ranking2/rank.mjs'
 import { generator } from '../../src/ranking2/resample.mjs'
 
@@ -27,6 +27,8 @@ const summary = JSON.parse(readFileSync(join(dir, 'summary.json'), 'utf-8')), te
 if (createHash('sha256').update(text).digest('hex') !== summary.ranking_sha256) throw new Error('ranking.jsonl.gz is not the file summary.json describes')
 const rows = lines(text), facts = new Map(lines(unzip(join(arg('snapshot'), 'journals.jsonl.gz'))).map(r => [r.corpus_id, r]))
 const members = rows.filter(r => r.rank != null), positions = rows.filter(r => r.status === 'position_only'), base = new Map(members.map(r => [r.id, r.percentile]))
+// Provisional journals have no zone, so they count for percentiles and quartiles only.
+const zoned = new Set(members.filter(r => r.zone).map(r => r.id)), compare = (a, b, options) => compareAll(a, b, { zoned, ...options })
 const subject = new Map(lines(unzip(join(subjects, readdirSync(subjects).find(f => /^journal-subjects-.*\.gz$/.test(f))))).map(s => [s.posi_id, s]))
 const db = await openDuck({ tmp: join(dir, `spill-${process.pid}`), memory: arg('memory', '6GB') })
 await db.run(`CREATE TEMP TABLE ids AS SELECT DISTINCT j, corpus_id FROM '${graph}/journal-sources.parquet' WHERE corpus_id IS NOT NULL`)
@@ -59,14 +61,14 @@ await section('from_published', async () => {
   for (const p of published) {
     const id = facts.has(p.journal_id) ? p.journal_id : successor.get(p.journal_id), now = value.get(id)
     if (now?.rank == null || seen.has(id)) { if (now?.status === 'position_only') { positioned++; if (now.quartile) withQuartile++ } continue }
-    seen.add(id); both.push({ id, value: now.value, old: p.pnci, category: now.category, was: p.ranking_category_id, edition: p.citation_percentile })
+    seen.add(id); both.push({ id, value: now.value, old: p.pnci, category: now.category, was: p.ranking_category_id, edition: p.citation_percentile, zones: p.posi_zone != null && now.zone != null })
   }
-  const edition = new Map(both.map(r => [r.id, r.edition])), s1 = percentiles(both, r => r.was, r => r.old), s2 = percentiles(both, r => r.was), s3 = percentiles(both), s4 = new Map(both.map(r => [r.id, base.get(r.id)])), same = new Set(both.filter(r => r.was === r.category).map(r => r.id))
+  const edition = new Map(both.map(r => [r.id, r.edition])), s1 = percentiles(both, r => r.was, r => r.old), s2 = percentiles(both, r => r.was), s3 = percentiles(both), s4 = new Map(both.map(r => [r.id, base.get(r.id)])), same = new Set(both.filter(r => r.was === r.category).map(r => r.id)), z = { zoned: new Set(both.filter(r => r.zones).map(r => r.id)) }, zm = { ...z, matrices: true }
   const part = m => new Map([...m].filter(([id]) => same.has(id)))
   return {
     ranked_in_both: both.length, ranked_before_position_only_now: positioned, of_these_with_a_quartile: withQuartile, same_category: same.size,
-    whole_change: compare(edition, s4, { matrices: true }), whole_change_same_category: compare(part(edition), part(s4)),
-    step_1_only_journals_in_both: compare(edition, s1), step_2_new_indicator: compare(s1, s2, { matrices: true }), step_3_new_category: compare(s2, s3, { matrices: true }), step_4_whole_population: compare(s3, s4),
+    whole_change: compare(edition, s4, zm), whole_change_same_category: compare(part(edition), part(s4), z),
+    step_1_only_journals_in_both: compare(edition, s1, z), step_2_new_indicator: compare(s1, s2, zm), step_3_new_category: compare(s2, s3, zm), step_4_whole_population: compare(s3, s4, z),
   }
 })
 
@@ -121,8 +123,8 @@ await section('population', async () => {
   const below = generator(11), by = Map.groupBy(members, r => r.category), sizes = {}
   for (const n of [20, 30, 50, 100, 200]) {
     const pairs = []
-    for (const l of by.values()) if (l.length >= 1000) for (let k = 0; k < 300; k++) { const own = l[below(l.length)], others = []; while (others.length < n - 1) { const o = l[below(l.length)]; if (o !== own) others.push(o.value) } pairs.push([own.percentile, percentileAmong(others.sort((a, b) => a - b), own.value)]) }
-    sizes[n] = { draws: pairs.length, median_shift: r3(quantile(pairs.map(([a, b]) => Math.abs(a - b)), 0.5)), p90_shift: r3(quantile(pairs.map(([a, b]) => Math.abs(a - b)), 0.9)), same_quartile: share(pairs, ([a, b]) => calculateCitationQuartile(a) === calculateCitationQuartile(b)), same_zone: share(pairs, ([a, b]) => calculatePOSIZone(a) === calculatePOSIZone(b)) }
+    for (const l of by.values()) if (l.length >= 1000) for (let k = 0; k < 300; k++) { const own = l[below(l.length)], others = []; while (others.length < n - 1) { const o = l[below(l.length)]; if (o !== own) others.push(o.value) } pairs.push([own.percentile, percentileAmong(others.sort((a, b) => a - b), own.value), own.id]) }
+    sizes[n] = { draws: pairs.length, median_shift: r3(quantile(pairs.map(([a, b]) => Math.abs(a - b)), 0.5)), p90_shift: r3(quantile(pairs.map(([a, b]) => Math.abs(a - b)), 0.9)), same_quartile: share(pairs, ([a, b]) => calculateCitationQuartile(a) === calculateCitationQuartile(b)), same_zone: share(pairs.filter(([, , id]) => zoned.has(id)), ([a, b]) => calculatePOSIZone(a) === calculatePOSIZone(b)) }
   }
   return { ...out, category_size: sizes }
 })
