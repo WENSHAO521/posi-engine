@@ -125,6 +125,7 @@ test('thresholds are ordered', () => {
 test('Library of Congress classes map to categories, or to a domain when too broad', () => {
   assert.deepEqual(lccToPsc('SF600-1100').categories, ['P4.03'])
   assert.deepEqual(lccToPsc('K1-7720').categories, ['P5.05'])
+  assert.deepEqual(lccToPsc('BC1-199').categories, ['P6.03', 'P1.01'])
   assert.deepEqual(lccToPsc('H1-99'), { categories: [], domain: 'P5' })
   assert.deepEqual(lccToPsc(''), { categories: [], domain: null })
 })

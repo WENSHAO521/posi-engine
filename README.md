@@ -213,7 +213,7 @@ node scripts/subjects/classify-journals.mjs --corpus corpus.json.gz --sources ra
 node scripts/subjects/check-against-doaj.mjs --subjects out/subjects/journal-subjects.jsonl --corpus corpus.json.gz --doaj doaj.csv
 
 # Subjects of publications, and of journals by what they published since 2021, from a citation graph run
-node scripts/subjects/classify-works.mjs --graph graph/ --out out/subjects-works --subjects out/subjects/journal-subjects.jsonl
+node scripts/subjects/classify-works.mjs --graph graph/ --topics oa/ --out out/subjects-works --subjects out/subjects/journal-subjects.jsonl
 
 # Validate a posi-data checkout against its schemas
 node scripts/validate-against-schema.mjs ../posi-data

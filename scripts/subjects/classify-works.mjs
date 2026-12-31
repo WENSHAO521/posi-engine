@@ -3,15 +3,16 @@
  * Shadow subject classification of publications (PSC-CROSSWALK-1.0), and of journals by what they published lately.
  * Reads the citation graph run (scripts/graph/); publishes nothing.
  *
- *   node scripts/subjects/classify-works.mjs --graph <dir> --out <dir> [--since 2021] [--subjects <journal-subjects.jsonl>] [--tmp <dir>]
+ *   node scripts/subjects/classify-works.mjs --graph <dir> --out <dir> [--topics <dir>] [--since 2021] [--subjects <journal-subjects.jsonl>] [--tmp <dir>]
  *
- * --graph     folder with topics/*.parquet, journal-works-*.parquet and journal-sources.parquet, on a local disk
+ * --graph     folder with journal-works-*.parquet and journal-sources.parquet, on a local disk
+ * --topics    folder with the topics-*.parquet that scripts/graph/extract-openalex.mjs writes; <graph>/topics if left out
  * --since     first publication year for the journals' recent subject; 0 for all years
  * --subjects  output of classify-journals.mjs, to compare the recent subject with the one over all years
  *
  * Writes work-subjects/*.parquet, journal-recent-subjects.jsonl, subject-drift.csv and work-summary.json.
  */
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { arg, readJsonl } from '../global/lib.mjs'
 import { openDuck } from '../graph/duck.mjs'
@@ -21,9 +22,13 @@ import { crosswalkSql, journalWorkSubjectsSql, workSubjectsSql } from '../../src
 const graph = arg('graph'), out = arg('out'), since = Number(arg('since') ?? 2021)
 if (!graph || !out) { console.error('Usage: --graph <dir> --out <dir> [--since 2021] [--subjects <jsonl>]'); process.exit(1) }
 const list = (dir, re) => readdirSync(dir).filter(f => re.test(f)).sort().map(f => join(dir, f))
-const topicFiles = list(join(graph, 'topics'), /\.parquet$/), parts = list(graph, /^journal-works-\d+\.parquet$/)
+const topicDir = arg('topics') ?? join(graph, 'topics')
+if (!existsSync(topicDir)) throw new Error(`no topics folder at ${topicDir}; name it with --topics`)
+const topicFiles = list(topicDir, /^topics-.*\.parquet$/), parts = list(graph, /^journal-works-\d+\.parquet$/)
 if (!topicFiles.length || !parts.length) throw new Error(`${graph} has ${topicFiles.length} topic files and ${parts.length} journal-works files`)
 mkdirSync(join(out, 'work-subjects'), { recursive: true })
+// An earlier run with more topic files would leave parts that this one does not overwrite, and count works twice.
+for (const f of list(join(out, 'work-subjects'), /^\d+\.parquet$/)) rmSync(f)
 const db = await openDuck({ tmp: arg('tmp') ?? join(out, 'tmp') })
 await db.run(`CREATE TABLE crosswalk AS ${crosswalkSql()}`)
 
