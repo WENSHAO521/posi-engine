@@ -7,7 +7,7 @@
  *
  * --opencitations holds index-*.parquet and meta-ids.parquet. Each step writes a whole file or none, and a step whose
  * file exists is skipped, so a stopped run resumes. Writes to --out:
- *   journal-works.parquet    every work of every journal
+ *   journal-works-<0-7>.parquet every work of every journal
  *   inventory.parquet        counts by journal and year
  *   edges-<b>.parquet        the united relations, by cited work
  *   work-citations-<b>.parquet  citations of each journal work by citing year
@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path'
 import { arg } from '../global/lib.mjs'
 import { canonEdgesSql, doiDuplicatesSql, eligibleSql, ELIGIBLE_TYPES, GRAPH_VERSION, omidMapSql, unionSql, workCitationsSql } from '../../src/graph/union-sql.mjs'
-import { INVENTORY_VERSION, inventorySql, journalWorksSql } from '../../src/graph/inventory.mjs'
+import { INVENTORY_VERSION, inventorySql, journalWorksSql, suspectedDuplicatesSql } from '../../src/graph/inventory.mjs'
 import { openDuck } from './duck.mjs'
 
 const oa = arg('openalex'), oc = arg('opencitations'), out = arg('out'), buckets = Number(arg('buckets', 32)), from = Number(arg('from-year', 2021)), until = Number(arg('until-year', 2026))
@@ -37,10 +37,13 @@ const bucketed = async (label, dir, sql) => step(label, join(tmp, dir, 'done'), 
   writeFileSync(done, '')
 })
 
-const WORKS = `'${oa}/works-*.parquet'`, INDEX = `'${oc}/index-*.parquet'`, JW = `'${at('journal-works.parquet')}'`
+const WORKS = `'${oa}/works-*.parquet'`, INDEX = `'${oc}/index-*.parquet'`, JW = `'${at('journal-works-*.parquet')}'`
 await step('work keys', join(tmp, 'keys.parquet'), p => db.parquet(`SELECT w, CASE WHEN doi IS NOT NULL THEN hash(doi) END AS doi_h, s_primary, s IS NOT NULL AS in_journal, y FROM ${WORKS}`, p))
 await step('duplicate records', join(tmp, 'canon.parquet'), p => db.parquet(doiDuplicatesSql(t('keys.parquet')), p))
-await step('journal works', at('journal-works.parquet'), p => db.parquet(journalWorksSql(WORKS, t('canon.parquet'), `'${arg('sources')}'`, eligibleSql()), p))
+const journalArgs = [WORKS, t('canon.parquet'), `'${arg('sources')}'`, eligibleSql()]
+for (let i = 0; i < 8; i++) await step(`suspected duplicates ${i + 1}/8`, join(tmp, `duplicates-${i}.parquet`), p => db.parquet(suspectedDuplicatesSql(...journalArgs, i, 8), p))
+// In parts, because a release file may not pass 2 GB. A journal is always in one part.
+for (let i = 0; i < 8; i++) await step(`journal works ${i + 1}/8`, at(`journal-works-${i}.parquet`), p => db.parquet(`SELECT * FROM (${journalWorksSql(...journalArgs, t('duplicates-*.parquet'))}) WHERE j % 8 = ${i} ORDER BY j, y, w`, p))
 await step('inventory', at('inventory.parquet'), p => db.parquet(`${inventorySql(JW)} ORDER BY j, y`, p))
 await step('OMID map', join(tmp, 'omid.parquet'), p => db.parquet(omidMapSql(`'${oc}/meta-ids.parquet'`, t('keys.parquet'), t('canon.parquet')), p))
 await step('citing OMIDs', join(tmp, 'omid-citing.parquet'), p => db.parquet(`SELECT m.omid, m.w, k.y FROM ${t('omid.parquet')} m JOIN ${t('keys.parquet')} k ON k.w = m.w WHERE k.y BETWEEN ${from} AND ${until}`, p))

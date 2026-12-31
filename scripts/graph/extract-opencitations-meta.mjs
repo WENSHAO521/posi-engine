@@ -25,7 +25,8 @@ rmSync(pipe, { force: true }); execFileSync('mkfifo', [pipe])
 const stop = why => { rmSync(pipe, { force: true }); console.error(why); process.exit(1) }
 let ended = false
 const unpack = spawn('sh', ['-c', '"$1" x -so "$2" > "$3"', 'sh', arg('sevenzip', '7z'), archive, pipe], { stdio: ['ignore', 'inherit', 'inherit'] })
-unpack.on('close', code => { if (code) stop(`unpacking stopped with code ${code}`); ended = true })
+// 141: the reader gave up first, and its own error says why.
+unpack.on('close', code => { if (code && code !== 141) stop(`unpacking stopped with code ${code}`); ended = true })
 const db = await openDuck({ threads: arg('threads'), memory: arg('memory') })
 const path = join(out, 'meta-ids.parquet')
 await db.parquet(metaIdsSql(pipe), `${path}.unchecked`)

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { batchFiles, doiSql, edgesOfBatchSql, readBatchSql, titleHashSql, topicsOfBatchSql, worksOfBatchSql } from '../src/graph/openalex-sql.mjs'
 import { metaIdsSql, omidSql } from '../src/graph/opencitations-sql.mjs'
 import { canonEdgesSql, doiDuplicatesSql, eligibleSql, ELIGIBLE_TYPES, omidMapSql, unionSql, workCitationsSql } from '../src/graph/union-sql.mjs'
-import { fromCrossrefJournalYears, inventorySql, journalWorksSql, linkSources } from '../src/graph/inventory.mjs'
+import { fromCrossrefJournalYears, inventorySql, journalWorksSql, linkSources, suspectedDuplicatesSql } from '../src/graph/inventory.mjs'
 import { coverageBand, distributionSql, journalQuality, journalQualitySql, workStateSql, worksWithCitationsSql } from '../src/graph/quality.mjs'
 import { graphEdgeRecord } from '../src/citations/edges.mjs'
 import { OBSERVATION_STATES } from '../src/observation.mjs'
@@ -82,7 +82,8 @@ test('the inventory keeps works without a DOI and names what does not count', as
     row({ w: 26, title_h: 5, ty: 'editorial' }), row({ w: 27, title_h: 6, paratext: true }), row({ w: 28, title_h: 7, reg: 4, s_primary: false }),
   ].join(', ')}) t(${cols})`)
   await db.run('CREATE OR REPLACE TEMP TABLE journals AS SELECT 5 AS s, 5 AS j')
-  await db.run(`CREATE OR REPLACE TEMP TABLE jw AS ${journalWorksSql('works', 'canon', 'journals', eligibleSql())}`)
+  await db.run(`CREATE OR REPLACE TEMP TABLE dup AS ${suspectedDuplicatesSql('works', 'canon', 'journals', eligibleSql())}`)
+  await db.run(`CREATE OR REPLACE TEMP TABLE jw AS ${journalWorksSql('works', 'canon', 'journals', eligibleSql(), 'dup')}`)
   const { types, ...r } = await db.one(inventorySql('jw'))
   assert.deepEqual(r, { j: 5, y: 2024, total: 9, eligible: 7, verified: 3, doi: 2, crossref_doi: 1, other_doi: 1, no_doi: 5, unresolved: 2, suspected_duplicates: 1, retracted: 1, held_elsewhere: 1, with_subject: 7, with_references: 7, complete_metadata: 5, crossref_records: 1 })
   assert.deepEqual(await db.rows('SELECT identity, count(*) AS n FROM jw GROUP BY 1 ORDER BY 1'), [{ identity: 'described', n: 4 }, { identity: 'doi', n: 2 }, { identity: 'registry', n: 1 }, { identity: 'unresolved', n: 2 }])
@@ -145,4 +146,11 @@ test('sources are joined to a journal by id, then by an ISSN only one journal ho
 test('Crossref year counts keep the ISSNs', () => {
   assert.deepEqual(fromCrossrefJournalYears({ ISSN: ['b'], 'issn-type': [{ value: 'a' }], breakdowns: { 'dois-by-issued-year': [[2024, 5]] } }), { issns: ['a', 'b'], years: { 2024: 5 } })
   assert.equal(fromCrossrefJournalYears({}), null)
+})
+
+test('OpenCitations Meta ids are read past titles that break a CSV reader', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'meta-')), 'meta.csv')
+  writeFileSync(file, 'id,title\nomid:br/0612 doi:10.1/A openalex:W7,"a ""b\nomid:br/ is not at the start, c"\n"doi:10.2/x,y omid:br/0613",t\nomid:br/0614,no other idid,title\nomid:br/0615 pmid:5,"unclosed\nomid:br/0616 openalex:W8,t\n')
+  assert.deepEqual(await db.rows(`SELECT omid, w, doi_h = ${"hash('10.1/a')"} AS a, doi_h = hash('10.2/x,y') AS b FROM (${metaIdsSql(file)}) ORDER BY omid, w`),
+    [{ omid: 612, w: 7, a: null, b: null }, { omid: 612, w: null, a: true, b: false }, { omid: 613, w: null, a: false, b: true }, { omid: 616, w: 8, a: null, b: null }])
 })

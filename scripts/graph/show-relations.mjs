@@ -17,7 +17,7 @@ if (!graph || !(doi || w)) { console.error('Usage: --graph <dir> (--doi 10.x/y |
 const info = JSON.parse(readFileSync(join(graph, 'graph.json'), 'utf-8'))
 const sources = { openalex_snapshot: { bit: EDGE_SOURCES.openalex_snapshot, version: info.sources.openalex_snapshot.date }, opencitations: { bit: EDGE_SOURCES.opencitations, version: info.sources.opencitations.dump } }
 const db = await openDuck()
-const JW = `(SELECT w, j, d::VARCHAR AS d, retracted, doi FROM '${graph}/journal-works.parquet')`
+const JW = `(SELECT w, j, d::VARCHAR AS d, retracted, doi FROM '${graph}/journal-works-*.parquet')`
 const cited = await db.one(`SELECT * FROM ${JW} WHERE ${w ? `w = ${w.slice(1)}` : `doi = '${doi.replace(/'/g, "''")}'`}`)
 if (!cited) { console.error('No journal in the inventory holds this work.'); process.exit(1) }
 const file = join(graph, `edges-${String(cited.w % info.buckets).padStart(2, '0')}.parquet`)

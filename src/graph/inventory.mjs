@@ -45,19 +45,23 @@ export function linkSources(sources, corpus) {
  */
 export const INVENTORY_VERSION = 'INVENTORY-0.1'
 
-export const journalWorksSql = (works, canon, journals, eligible) => `
+/** Records that repeat an earlier one, for the journals of one part of `parts`: 170 million works at once need more memory than a runner has. */
+export const suspectedDuplicatesSql = (works, canon, journals, eligible, part = 0, parts = 1) => `
 WITH v AS (
-  SELECT k.*, j.j, ${eligible} AS eligible,
-    CASE WHEN doi IS NOT NULL THEN 'doi' WHEN reg <> 0 THEN 'registry'
-      WHEN title_h IS NOT NULL AND has_author AND y IS NOT NULL AND fp IS NOT NULL THEN 'described' ELSE 'unresolved' END AS identity
-  FROM ${works} k JOIN ${journals} j ON j.s = k.s ANTI JOIN ${canon} c ON c.w = k.w
+  SELECT k.w, j.j, k.y, k.title_h, k.fp, k.a1, (CASE WHEN k.doi IS NULL THEN 1e12 ELSE 0 END) + k.w AS rank
+  FROM ${works} k JOIN ${journals} j ON j.s = k.s ANTI JOIN ${canon} c ON c.w = k.w WHERE j.j % ${parts} = ${part} AND title_h IS NOT NULL AND ${eligible}
 )
-SELECT w, j, s, y, d, ty, eligible, identity, doi, reg, retracted, xpac, s_primary, vol, iss, fp, lang, subfield, refs,
-  title_h IS NOT NULL AS has_title, has_author,
-  eligible AND title_h IS NOT NULL AND (
-    (fp IS NOT NULL AND row_number() OVER (PARTITION BY j, y, title_h, fp, eligible ORDER BY doi IS NULL, w) > 1)
-    OR (a1 IS NOT NULL AND row_number() OVER (PARTITION BY j, y, title_h, a1, eligible ORDER BY doi IS NULL, w) > 1)) AS duplicate
-FROM v`
+SELECT DISTINCT w FROM (${['fp', 'a1'].map(same => `
+  SELECT v.w FROM v JOIN (SELECT j, y, title_h, ${same}, min(rank) AS first FROM v WHERE ${same} IS NOT NULL GROUP BY ALL HAVING count(*) > 1) g
+    ON g.j = v.j AND g.y = v.y AND g.title_h = v.title_h AND g.${same} = v.${same} WHERE v.rank > g.first`).join('\n  UNION ALL ')}
+)`
+
+export const journalWorksSql = (works, canon, journals, eligible, duplicates) => `
+SELECT k.w, j.j, k.s, y, d, ty, ${eligible} AS eligible,
+  CASE WHEN doi IS NOT NULL THEN 'doi' WHEN reg <> 0 THEN 'registry'
+    WHEN title_h IS NOT NULL AND has_author AND y IS NOT NULL AND fp IS NOT NULL THEN 'described' ELSE 'unresolved' END AS identity,
+  doi, reg, retracted, xpac, s_primary, vol, iss, fp, lang, subfield, refs, title_h IS NOT NULL AS has_title, has_author, u.w IS NOT NULL AS duplicate
+FROM ${works} k JOIN ${journals} j ON j.s = k.s ANTI JOIN ${canon} c ON c.w = k.w LEFT JOIN ${duplicates} u ON u.w = k.w`
 
 export const inventorySql = journalWorks => `
 SELECT j, y, count(*)::UINTEGER AS total, count(*) FILTER (eligible)::UINTEGER AS eligible,

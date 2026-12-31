@@ -16,11 +16,16 @@ SELECT ${omidSql('citing')} AS citing, ${omidSql('cited')} AS cited, try_cast(le
 }
 export const indexKeptSql = fromYear => `SELECT citing, cited, y FROM batch WHERE citing IS NOT NULL AND cited IS NOT NULL AND (y IS NULL OR y >= ${fromYear}) ORDER BY citing, cited`
 
-/** One row per OMID and external identifier of a work, from Meta's "id" column ("doi:10.1/x openalex:W1 omid:br/06"). */
-export function metaIdsSql(glob) {
-  const columns = Object.fromEntries(['id', 'title', 'author', 'pub_date', 'venue', 'volume', 'issue', 'page', 'type', 'publisher', 'editor'].map(c => [c, 'VARCHAR']))
+/**
+ * One row per OMID and external identifier of a work, from the first column of Meta ("doi:10.1/x openalex:W1 omid:br/06").
+ * Read line by line, not as CSV: titles hold quotes and line breaks that a CSV reader stumbles over, the id column does not.
+ */
+export function metaIdsSql(path) {
   return `
-WITH t AS (SELECT string_split(id, ' ') AS ids FROM ${csv(glob, columns)}),
+WITH l AS (SELECT regexp_extract(line, '^(?:"([^"]*)"|([^,"]*)),', ['q', 'p']) AS f
+  FROM read_csv('${path}', header = false, auto_detect = false, delim = '\x01', quote = '', escape = '', max_line_size = 20000000, ignore_errors = false, columns = {'line': 'VARCHAR'})
+  WHERE contains(line, 'omid:br/')),
+t AS (SELECT string_split(CASE WHEN f.q <> '' THEN f.q ELSE f.p END, ' ') AS ids FROM l),
 p AS (SELECT ${omidSql("list_filter(ids, lambda x: starts_with(x, 'omid:'))[1]")} AS omid, ids FROM t),
 k AS (SELECT omid, unnest(ids) AS id FROM p WHERE omid IS NOT NULL)
 SELECT omid, try_cast(CASE WHEN starts_with(id, 'openalex:W') THEN substr(id, 11) END AS BIGINT) AS w,
