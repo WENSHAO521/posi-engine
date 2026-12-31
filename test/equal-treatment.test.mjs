@@ -12,6 +12,7 @@ import { computeAutoPqf } from '../scripts/directory/auto-pqf.mjs'
 import { rankCitationEdition } from '../src/citation-ranking.mjs'
 import { calculatePNCI, buildBaselines } from '../src/pnci.mjs'
 import { EDITORIAL_GOVERNANCE_ITEMS, RESEARCH_INTEGRITY_ITEMS, INFRASTRUCTURE_ITEMS } from '../src/ajr-early-stage.mjs'
+import { assess, usualByCategory } from '../src/integrity/signals.mjs'
 import { TRANSPARENCY_ITEMS } from '../src/shared-dimensions.mjs'
 import { rateEarly, rateMature } from '../src/ajr2/score.mjs'
 import { classifyStage } from '../src/ajr2/stage.mjs'
@@ -75,6 +76,11 @@ test('PNCI and the Citation Ranking do not read who publishes the journal', () =
   const ranked = rankCitationEdition(entries, { metric_year: 2026, snapshot_date: '2026-12-01' })
   assert.equal(ranked.find(r => r.journal_id === 'J59').citation_rank, 1)
   assert.equal(ranked.filter(r => r.citation_ranking_status === 'official').length, 60)
+})
+
+test('citation anomaly signals do not read who publishes the journal', () => {
+  const row = blind({ j: 1, category: 'P1.01', items: 50, citations: 100, self: 60, one_source: 0, bulk: 0, top_item: 5, squares: 400, works: 20, works_with_references: 20, sources: [], prior: null })
+  assert.equal(assess(row, usualByCategory([row])).status, 'RISK_FLAG')
 })
 
 test('no engine source names a related party or its journals\' sites', () => {

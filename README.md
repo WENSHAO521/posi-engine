@@ -162,6 +162,7 @@ Systems' stock text, which is not a journal's own statement.
 | Admission (shadow) | `pqf2/`: PQF 2.0, one evidence record per criterion and no score. `criteria.mjs` (31 criteria), `terms.mjs` (wording in 18 languages), `crawl.mjs`, `page-text.mjs`, `assess.mjs`, `status.mjs` (reviews, appeals, expiry, outcome), `compare.mjs`. Not in force; writes nothing to posi-data |
 | Subjects | `psc-classify.mjs` (PSC-CROSSWALK), `cohort.mjs` |
 | Integrity and diagnostics | `citation-integrity.mjs`, `diagnostics.mjs` (MQS / IRS / CVI), `international-reach.mjs`: descriptive, never blended into a score |
+| Citation anomaly signals (shadow) | `integrity/`, run by `scripts/integrity/`: self-citation, concentrated and reciprocal sources, sudden rises, from the citation graph. For review only, never read by a metric (posi-data `CITATION-INTEGRITY-1.0-SPEC.md`) |
 | Data acquisition | `works-fetch.mjs`, `works-resolver.mjs`, `evidence-*.mjs`, `output-history.mjs`, `crossref-document-type.mjs`, `openalex-document-type.mjs` |
 | Global index | `global-index.mjs`, `sharding.mjs`, `scripts/global/` |
 | Data sources | `sources/capabilities.json` (what each source offers and what its terms allow), `sources/registry.mjs` (refuses a use the terms do not allow), `sources/client.mjs` (pacing, retries, circuit breaker, cache, provenance), `sources/adapters.mjs`, `observation.mjs` (why a value is missing; a failed request is never a zero) |
