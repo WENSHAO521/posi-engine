@@ -20,6 +20,12 @@ export async function openDuck({ tmp = null, memory = null, threads = null, web 
     run: sql => db.run(sql),
     /** Rows as plain objects; counts are far below 2^53. */
     rows: async sql => (await db.runAndReadAll(sql)).getRowObjectsJS().map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, plain(v)]))),
+    /** One DOUBLE column without nulls, far faster than rows() for millions of values. */
+    async doubles(sql) {
+      const parts = (await (await db.run(sql)).fetchAllChunks()).map(c => c.getColumnVector(0).toArray()), out = new Float64Array(parts.reduce((n, p) => n + p.length, 0))
+      parts.reduce((at, p) => { out.set(p, at); return at + p.length }, 0)
+      return out
+    },
     async one(sql) { return (await this.rows(sql))[0] },
     /** Written beside its final name first: a file that exists is whole. */
     async parquet(sql, path) {

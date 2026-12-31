@@ -16,6 +16,7 @@ import { assess, usualByCategory } from '../src/integrity/signals.mjs'
 import { TRANSPARENCY_ITEMS } from '../src/shared-dimensions.mjs'
 import { rateEarly, rateMature } from '../src/ajr2/score.mjs'
 import { classifyStage } from '../src/ajr2/stage.mjs'
+import { rankEdition } from '../src/ranking2/rank.mjs'
 
 const IDENTITY = ['publisher', 'source_group', 'title', 'short_title', 'website_url', 'oai_base_url', 'country', 'registration_country', 'journal_code']
 const blind = record => new Proxy(record, {
@@ -76,6 +77,12 @@ test('PNCI and the Citation Ranking do not read who publishes the journal', () =
   const ranked = rankCitationEdition(entries, { metric_year: 2026, snapshot_date: '2026-12-01' })
   assert.equal(ranked.find(r => r.journal_id === 'J59').citation_rank, 1)
   assert.equal(ranked.filter(r => r.citation_ranking_status === 'official').length, 60)
+})
+
+test('Citation Ranking 2.0 (shadow) does not read who publishes the journal', () => {
+  const js = Array.from({ length: 60 }, (_, i) => blind({ id: `J${i}`, value: i, benchmark: 'standard', category: 'P1.01', left_at: null }))
+  const guest = blind({ id: 'G', value: 99, benchmark: null, category: null, left_at: 'subject_uncertain', subjects: [{ category: 'P1.01', share: 1 }] })
+  assert.deepEqual(rankEdition([...js, guest]).slice(-2).map(r => r.quartile), ['Q1', 'Q1'])
 })
 
 test('citation anomaly signals do not read who publishes the journal', () => {
