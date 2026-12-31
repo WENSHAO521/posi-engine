@@ -6,7 +6,7 @@
  *
  * --notice-titles comes from harvest-notice-titles.mjs. Writes to --out what the shadow indicators, AJR 2.0 and the
  * citation signals read: journal-works-*.parquet (retracted, back_on, eligible and type by the register),
- * work-citations-*.parquet (nj and nj_self by PJR-SPEC.md § 7), links to the files that stay the same, and graph.json
+ * work-citations-*.parquet (nj and nj_self by PJR-SPEC.md § 7), inventory.parquet counted from the former, links to the files that stay the same, and graph.json
  * with what was applied. --keep-notices leaves notices among the items, to tell the two effects apart.
  */
 import { createHash } from 'node:crypto'
@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path'
 import { noticesOf, readLines } from './lib.mjs'
 import { arg, flag } from '../global/lib.mjs'
 import { openDuck } from '../graph/duck.mjs'
+import { inventorySql } from '../../src/graph/inventory.mjs'
 import { changesSql, journalWorksSql, touchedSql, workCitationsSql } from '../../src/updates/graph-sql.mjs'
 import { REGISTER_VERSION, TAKEN_BACK_STATUSES } from '../../src/updates/kinds.mjs'
 import { articleInstead, isNotice } from '../../src/updates/notices.mjs'
@@ -55,6 +56,7 @@ await db.run(`CREATE TEMP TABLE known AS SELECT * FROM read_json('${join(out, 'k
 const files = re => readdirSync(graph).filter(f => re.test(f)).sort()
 for (const f of files(/^journal-works-\d+\.parquet$/)) await db.parquet(`${journalWorksSql(`'${graph}/${f}'`, 'known')} ORDER BY j, y, w`, join(out, f))
 const after = `'${out}/journal-works-*.parquet'`
+await db.parquet(`${inventorySql(after)} ORDER BY j, y`, join(out, 'inventory.parquet'))
 await db.run(`CREATE TEMP TABLE touched AS ${touchedSql(`'${graph}/journal-works-*.parquet'`, after)}`)
 await db.run(`CREATE TEMP TABLE changes AS ${changesSql(`'${graph}/edges-*.parquet'`, 'touched', after)}`)
 for (const f of files(/^work-citations-\d+\.parquet$/)) await db.parquet(`${workCitationsSql(`'${graph}/${f}'`, 'changes')} ORDER BY w, cy`, join(out, f))
