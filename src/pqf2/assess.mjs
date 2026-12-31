@@ -106,6 +106,7 @@ export function assessJournal(journal, crawl, date) {
   let blocked = null
   if (!home) blocked = 'no_website_address'
   else if (home.fetch_status !== 'ok') blocked = PENDING_BY_FETCH[home.fetch_status] ?? 'site_unreachable'
+  else if (!home.parsed) blocked = 'page_not_readable' // answered with an empty page
   else if (read.length === 1 && homeText < 400) blocked = 'page_needs_browser'
 
   const record = (c, status, extra = {}) => ({
