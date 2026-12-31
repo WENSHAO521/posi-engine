@@ -199,7 +199,8 @@ node scripts/rate-mature.mjs --corpus ../posi-data/corpus/global-benchmark.json 
   --out-corpus work/global-benchmark.rated.json --out-report work/rate-mature-report
 
 # Publication inventory, citation graph and data quality (order and options: .github/workflows/citation-graph.yml)
-node scripts/graph/extract-openalex.mjs --out oa --from-year 2021 --until-year 2026 --max-batches 1   # a trial: about 3 GB of the snapshot
+node scripts/graph/build-journal-sources.mjs --corpus global-corpus.json.gz --out g                     # first: which sources are journals
+node scripts/graph/extract-openalex.mjs --out oa --sources g/journal-sources.parquet --from-year 2021 --until-year 2026 --max-batches 1   # a trial: about 3 GB of the snapshot
 node scripts/graph/show-relations.mjs --graph g --doi 10.x/y                                          # who cites a work, with the evidence
 
 # Permanent ids of a corpus, and successors of keys gone since an earlier one (a report; writes no id)

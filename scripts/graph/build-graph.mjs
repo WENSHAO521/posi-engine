@@ -30,6 +30,13 @@ if (!ocReports.length) throw new Error('no OpenCitations Index extract')
 const tmp = join(out, 'tmp')
 mkdirSync(tmp, { recursive: true })
 const db = await openDuck({ tmp: join(tmp, 'spill'), memory: arg('memory', '12GB'), threads: arg('threads') })
+// A step that is skipped must have been made from the same inputs.
+const reused = join(tmp, 'parameters.json')
+const listed = (await db.one(`SELECT count(*) AS n FROM '${arg('sources')}' WHERE type <> 'journal'`)).n
+const parameters = JSON.stringify({ graph: GRAPH_VERSION, inventory: INVENTORY_VERSION, from, until, buckets, snapshot: oaReports[0]?.snapshot, batches: oaReports.length, dump: ocReports[0].dump, files: ocReports.length, listed })
+if (existsSync(reused) && readFileSync(reused, 'utf-8') !== parameters) throw new Error(`${out} was begun with other inputs: ${readFileSync(reused, 'utf-8')}; use another --out`)
+writeFileSync(reused, parameters)
+for (const r of oaReports) if (r.listed_sources !== listed || r.years[0] > from || r.years[1] < until) throw new Error(`OpenAlex batch ${r.batch} was extracted for other years or another list of sources`)
 const at = name => join(out, name), t = name => `'${join(tmp, name)}'`
 const step = async (label, path, make) => {
   if (existsSync(path)) return
@@ -53,7 +60,7 @@ for (let i = 0; i < 8; i++) await step(`suspected duplicates ${i + 1}/8`, join(t
 for (let i = 0; i < 8; i++) await step(`journal works ${i + 1}/8`, at(`journal-works-${i}.parquet`), p => db.parquet(`SELECT * FROM (${journalWorksSql(...journalArgs, t('duplicates-*.parquet'))}) WHERE j % 8 = ${i} ORDER BY j, y, w`, p))
 await step('inventory', at('inventory.parquet'), p => db.parquet(`${inventorySql(JW)} ORDER BY j, y`, p))
 await step('OMID map', join(tmp, 'omid.parquet'), p => db.parquet(omidMapSql(`'${oc}/meta-ids.parquet'`, t('keys.parquet'), t('canon.parquet')), p))
-await step('citing OMIDs', join(tmp, 'omid-citing.parquet'), p => db.parquet(`SELECT m.omid, m.w, k.y FROM ${t('omid.parquet')} m JOIN ${t('keys.parquet')} k ON k.w = m.w WHERE k.y BETWEEN ${from} AND ${until}`, p))
+await step('citing OMIDs', join(tmp, 'omid-citing.parquet'), p => db.parquet(`SELECT m.omid, m.w FROM ${t('omid.parquet')} m JOIN ${t('keys.parquet')} k ON k.w = m.w WHERE k.y BETWEEN ${from} AND ${until}`, p))
 await bucketed('OpenAlex relations', 'oa', canonEdgesSql(`'${oa}/edges-*.parquet'`, t('canon.parquet')))
 discard(oa, /^edges-.*\.parquet$/)
 // Where the OpenCitations relations went that are not in the graph.
@@ -61,7 +68,7 @@ await step('OpenCitations account', join(tmp, 'oc-account.json'), async p => wri
   SELECT count(*) AS relations_read, count(*) FILTER (a.w IS NULL AND k.w IS NOT NULL) AS citing_outside_years, count(*) FILTER (k.w IS NULL) AS citing_unresolved,
     count(*) FILTER (a.w IS NOT NULL AND b.w IS NULL) AS cited_unresolved, count(*) FILTER (a.w = b.w) AS self_loops
   FROM ${INDEX} e LEFT JOIN ${t('omid.parquet')} k ON k.omid = e.citing LEFT JOIN ${t('omid-citing.parquet')} a ON a.omid = e.citing LEFT JOIN ${t('omid.parquet')} b ON b.omid = e.cited`))))
-await bucketed('OpenCitations relations', 'oc', `SELECT a.w AS citing, b.w AS cited, a.y FROM ${INDEX} e JOIN ${t('omid-citing.parquet')} a ON a.omid = e.citing JOIN ${t('omid.parquet')} b ON b.omid = e.cited WHERE a.w <> b.w`)
+await bucketed('OpenCitations relations', 'oc', `SELECT a.w AS citing, b.w AS cited FROM ${INDEX} e JOIN ${t('omid-citing.parquet')} a ON a.omid = e.citing JOIN ${t('omid.parquet')} b ON b.omid = e.cited WHERE a.w <> b.w`)
 discard(oc, /^index-.*\.parquet$/)
 // What citing works need to be judged by, once for all buckets.
 await step('citing works', join(tmp, 'citing.parquet'), p => db.parquet(citingWorksSql(WORKS, JW, t('canon.parquet'), from, until), p))
@@ -72,7 +79,7 @@ const total = {}
 for (let b = 0; b < buckets; b++) {
   const nn = String(b).padStart(2, '0'), file = at(`edges-${nn}.parquet`), counts = join(tmp, `counts-${nn}.json`)
   // A bucket no relation of a source falls into has no directory.
-  const part = dir => (existsSync(join(tmp, dir, `b=${b}`)) ? `(SELECT * FROM read_parquet('${join(tmp, dir, `b=${b}`)}/*.parquet', hive_partitioning = false))` : '(SELECT 0::BIGINT AS citing, 0::BIGINT AS cited, 0 AS y WHERE false)')
+  const part = dir => (existsSync(join(tmp, dir, `b=${b}`)) ? `(SELECT * FROM read_parquet('${join(tmp, dir, `b=${b}`)}/*.parquet', hive_partitioning = false))` : '(SELECT 0::BIGINT AS citing, 0::BIGINT AS cited WHERE false)')
   await step(`bucket ${nn}`, counts, async p => {
     await db.run(`CREATE OR REPLACE TEMP TABLE edge AS ${unionSql(part('oa'), part('oc'), 'citing')}`)
     await db.parquet('SELECT cited, citing, y, src, rec FROM edge ORDER BY cited, citing', file)

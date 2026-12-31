@@ -56,14 +56,16 @@ test('an OMID finds its work by DOI, then by OpenAlex number', async () => {
 })
 
 test('a relation is one row however many sources and records report it', async () => {
-  await db.run(`CREATE OR REPLACE TEMP TABLE cw AS SELECT * FROM (VALUES (20::BIGINT, 'article', false, false, 2024), (30, 'review', false, true, 2024), (40, 'dataset', false, false, 2025), (50, 'book', false, false, 2025), (60, 'article', true, false, 2025), (10, 'article', false, false, 2024)) t(w, ty, paratext, retracted, y)`)
+  await db.run(`CREATE OR REPLACE TEMP TABLE cw AS SELECT * FROM (VALUES (20::BIGINT, 'article', false, false, 2024), (30, 'review', false, true, 2024), (40, 'dataset', false, false, 2025), (50, 'book', false, false, 2025), (60, 'article', true, false, 2025), (10, 'article', false, false, 2024), (13, 'article', false, false, 2025), (15, 'article', false, false, 2019)) t(w, ty, paratext, retracted, y)`)
   await db.run(`CREATE OR REPLACE TEMP TABLE cjw AS SELECT * FROM (VALUES (20::BIGINT, 5::BIGINT, true, 2024), (30, 6, true, 2024)) t(w, j, eligible, y)`)
-  await db.run(`CREATE OR REPLACE TEMP TABLE citing AS ${citingWorksSql('cw', 'cjw', 'canon', 2021, 2026)}`)
-  assert.deepEqual(await db.rows('SELECT w, rec, countable FROM citing ORDER BY w'), [{ w: 20, rec: false, countable: true }, { w: 30, rec: false, countable: false }, { w: 40, rec: true, countable: false }, { w: 50, rec: false, countable: false }, { w: 60, rec: true, countable: false }])
-  await db.run(`CREATE OR REPLACE TEMP TABLE oa AS SELECT * FROM (VALUES (20::BIGINT, 10::BIGINT, 2024), (20, 11, 2024), (40, 11, 2025), (50, 11, 2025), (10, 11, 2020)) t(citing, cited, y)`)
-  await db.run(`CREATE OR REPLACE TEMP TABLE oc AS SELECT * FROM (VALUES (20::BIGINT, 11::BIGINT, 2024), (30, 11, 2024)) t(citing, cited, y)`)
-  await db.run(`CREATE OR REPLACE TEMP TABLE edge AS ${unionSql(`(${canonEdgesSql('oa', 'canon')})`, 'oc', 'citing')}`)
-  assert.deepEqual(await db.rows('SELECT citing, cited, src, rec FROM edge ORDER BY citing'), [{ citing: 20, cited: 11, src: 3, rec: false }, { citing: 30, cited: 11, src: 2, rec: false }, { citing: 40, cited: 11, src: 1, rec: true }, { citing: 50, cited: 11, src: 1, rec: false }])
+  // 12 was left out for 13 and 14 for 15, whose years differ: the kept record's year holds, and 2019 is outside the graph.
+  await db.run('CREATE OR REPLACE TEMP TABLE canon2 AS SELECT * FROM canon UNION ALL SELECT * FROM (VALUES (12::BIGINT, 13::BIGINT), (14, 15))')
+  await db.run(`CREATE OR REPLACE TEMP TABLE citing AS ${citingWorksSql('cw', 'cjw', 'canon2', 2021, 2026)}`)
+  assert.deepEqual(await db.rows('SELECT w, rec, countable FROM citing ORDER BY w'), [{ w: 13, rec: false, countable: false }, { w: 20, rec: false, countable: true }, { w: 30, rec: false, countable: false }, { w: 40, rec: true, countable: false }, { w: 50, rec: false, countable: false }, { w: 60, rec: true, countable: false }])
+  await db.run(`CREATE OR REPLACE TEMP TABLE oa AS SELECT * FROM (VALUES (20::BIGINT, 10::BIGINT, 2024), (20, 11, 2024), (40, 11, 2025), (50, 11, 2025), (10, 11, 2020), (12, 20, 2023), (14, 20, 2024)) t(citing, cited, y)`)
+  await db.run(`CREATE OR REPLACE TEMP TABLE oc AS SELECT * FROM (VALUES (20::BIGINT, 11::BIGINT, 2024), (30, 11, 2024), (13, 20, 2025)) t(citing, cited, y)`)
+  await db.run(`CREATE OR REPLACE TEMP TABLE edge AS ${unionSql(`(${canonEdgesSql('oa', 'canon2')})`, 'oc', 'citing')}`)
+  assert.deepEqual(await db.rows('SELECT citing, cited, y, src, rec FROM edge ORDER BY citing'), [{ citing: 13, cited: 20, y: 2025, src: 3, rec: false }, { citing: 20, cited: 11, y: 2024, src: 3, rec: false }, { citing: 30, cited: 11, y: 2024, src: 2, rec: false }, { citing: 40, cited: 11, y: 2025, src: 1, rec: true }, { citing: 50, cited: 11, y: 2025, src: 1, rec: false }])
 })
 
 test('citations are split by year, source, journal and self-citation, and dataset records are not citations', async () => {
@@ -102,6 +104,13 @@ test('a snapshot record becomes a work row with its registries, journal and topi
   await db.run(readBatchSql([file], 2021, 2026))
   const { w, y, s, s_primary, doi, reg, retracted, xpac, a1, vol, iss, fp, subfield } = await db.one(worksOfBatchSql)
   assert.deepEqual({ w, y, s, s_primary, doi, reg, retracted, xpac, a1, vol, iss, fp, subfield }, { w: 5, y: 2024, s: 3, s_primary: false, doi: '10.1/a', reg: 9, retracted: true, xpac: false, a1: 9, vol: '3', iss: null, fp: '7', subfield: 3304 })
+  // A repository or proceedings series the corpus lists as a journal keeps its works, but a journal's own location comes first.
+  assert.equal((await (await db.run(readBatchSql([file], 2021, 2026, [8])), db.one(worksOfBatchSql))).s, 3)
+  await db.run(`COPY (SELECT * REPLACE ([primary_location] AS locations) FROM '${file}') TO '${file}.2' (FORMAT parquet)`)
+  const at = async listed => { await db.run(readBatchSql([`${file}.2`], 2021, 2026, listed)); const r = await db.one(worksOfBatchSql); return [r.s, r.s_primary] }
+  assert.deepEqual(await at([]), [null, false])
+  assert.deepEqual(await at([7]), [null, false])
+  assert.deepEqual(await at([8]), [8, true])
   assert.deepEqual(await db.rows(`SELECT w, topic[1] AS topic, score[1] AS score FROM (${topicsOfBatchSql})`), [{ w: 5, topic: 10838, score: 97 }])
   assert.deepEqual(await db.rows(edgesOfBatchSql), [{ citing: 5, cited: 1, y: 2024 }])
 })
@@ -127,7 +136,9 @@ test('coverage carries its numerator and denominator, and a source that did not 
   assert.deepEqual(journalQuality(null, null), { state: 'NOT_INDEXED', eligible: null, inventory: { state: 'NOT_INDEXED' } })
   assert.equal(journalQuality(null, null, true).state, 'NOT_APPLICABLE')
   assert.deepEqual([0.9, 0.75, 0.5, 0.49, null].map(coverageBand), ['high', 'standard', 'limited', 'insufficient', null])
-  assert.equal((await db.rows(distributionSql('wwc', 2021, 2025))).reduce((n, x) => n + x.works, 0), 6)
+  const zero = {}
+  for (const x of await db.rows(distributionSql('wwc', 2021, 2025))) if (x.n === 0) zero[x.state] = (zero[x.state] ?? 0) + x.works
+  assert.deepEqual(zero, { OBSERVED_ZERO: 1, NOT_OBSERVABLE: 2, UNRESOLVED_IDENTITY: 2 })
 })
 
 test('a row of the graph expands to a full relation record', () => {

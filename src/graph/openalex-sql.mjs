@@ -31,7 +31,13 @@ export function batchFiles(files, bytes) {
   return out
 }
 
-export function readBatchSql(urls, fromYear, untilYear) {
+/**
+ * `listed`: numbers of sources that are journals of the corpus although OpenAlex types them otherwise (proceedings,
+ * book series, a preprint server with an ISSN). They get the works whose primary location they are, unless a location
+ * in a journal-typed source exists.
+ */
+export function readBatchSql(urls, fromYear, untilYear, listed = []) {
+  const inListed = listed.length ? `coalesce(${num('ps.id', 'S')} IN (${listed.map(Number).join(', ')}), false)` : 'false'
   const bits = Object.entries(REGISTRY_BITS).map(([name, bit]) => `CASE WHEN list_contains(indexed_in, '${name}') THEN ${bit} ELSE 0 END`).join(' + ')
   return `
 CREATE OR REPLACE TEMP TABLE batch AS
@@ -41,8 +47,8 @@ WITH raw AS (
   FROM read_parquet(${fileList(urls)}, hive_partitioning = false)
 )
 SELECT ${num('id', 'W')} AS w, publication_year::SMALLINT AS y, publication_date AS d, type AS ty,
-  CASE WHEN ps.type = 'journal' THEN ${num('ps.id', 'S')} ELSE ${num('other_journal', 'S')} END AS s,
-  coalesce(ps.type = 'journal', false) AS s_primary, ps.type AS st,
+  CASE WHEN ps.type = 'journal' THEN ${num('ps.id', 'S')} WHEN other_journal IS NOT NULL THEN ${num('other_journal', 'S')} WHEN ${inListed} THEN ${num('ps.id', 'S')} END AS s,
+  coalesce(ps.type = 'journal', false) OR (other_journal IS NULL AND ${inListed}) AS s_primary, ps.type AS st,
   ${doiSql('doi')} AS doi, (${bits})::UTINYINT AS reg,
   coalesce(is_retracted, false) AS retracted, coalesce(is_paratext, false) AS paratext, coalesce(is_xpac, false) AS xpac,
   ${titleHashSql('title')} AS title_h, ${num('authorships[1].author.id', 'A')} AS a1, len(authorships) > 0 AS has_author,
