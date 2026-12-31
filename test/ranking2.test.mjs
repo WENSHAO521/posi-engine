@@ -25,6 +25,8 @@ test('a category that is too small or cannot separate its journals gives no rank
   assert.equal(categoryHold(Array(19).fill(0).map((_, i) => i)), 'category_under_20')
   assert.equal(categoryHold(hundred.map((j, i) => (i < 25 ? 0 : j.value))), null)
   assert.equal(categoryHold(hundred.map((j, i) => (i < 26 ? 0 : j.value))), 'category_not_separable')
+  // Values that rank as tied are one group here too.
+  assert.equal(categoryHold(Array.from({ length: 20 }, (_, i) => i * 1e-11)), 'category_not_separable')
   const r = rankEdition(hundred.map((j, i) => (i < 26 ? { ...j, value: 0 } : j)))
   assert.ok(r.every(x => x.status === 'not_ranked' && x.reason === 'category_not_separable' && x.rank == null && x.quartile == null))
 })
@@ -50,6 +52,8 @@ test('a journal without a certain subject gets a quartile only when 90% of its p
   assert.equal(place(guest(80, 5, 5)).quartile, null)
   assert.equal(place(guest(80, 9, 1)).quartile, 'Q1')
   assert.equal(place(guest(80, 89, 11)).quartile, null)
+  // Ten publications in one category and five split 70 to 30, with weights as stored.
+  assert.equal(place(guest(80, 10 + 5 * Math.fround(0.7), 5 * Math.fround(0.3))).quartile, 'Q1')
   // Publications in a category that gives no ranks do not count as agreement.
   assert.equal(positionOf(300, [{ category: 'P1.01', share: 8 }, { category: 'P2.06', share: 2 }], new Map([['P1.01', [1, 2, 3]]])).quartile, null)
   // One left out for its data is not placed, whatever its subject.

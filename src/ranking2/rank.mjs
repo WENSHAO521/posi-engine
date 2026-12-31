@@ -5,7 +5,7 @@
  * Percentile, quartile, zone and tie rules are those of evaluation.mjs. New are the population (benchmark/), a category
  * that cannot separate its journals, and a position for journals without a certain subject. Pure functions, no I/O.
  */
-import { calculateCitationQuartile, calculatePercentile, getRankingOutputs, RANKING_THRESHOLDS, rankWithTies } from '../evaluation.mjs'
+import { calculateCitationQuartile, calculatePercentile, getRankingOutputs, RANKING_THRESHOLDS, rankWithTies, TIE_EPSILON } from '../evaluation.mjs'
 
 export const RANK_SHADOW_VERSION = 'CITATION-RANK-2.0-shadow.1'
 
@@ -17,15 +17,14 @@ export const POSITION_AGREEMENT = 0.9
 /** Why a category gives no ranks; null when it does. */
 export function categoryHold(values) {
   if (values.length < RANKING_THRESHOLDS.categoryQuartile) return 'category_under_20'
-  const tied = new Map()
-  for (const v of values) tied.set(v, (tied.get(v) ?? 0) + 1)
-  return Math.max(...tied.values()) > MAX_TIED_SHARE * values.length ? 'category_not_separable' : null
+  const largest = Math.max(...[...rankWithTies(values.map((value, id) => ({ id, value }))).values()].map(r => r.tied_with.length + 1))
+  return largest > MAX_TIED_SHARE * values.length ? 'category_not_separable' : null
 }
 
 /** Percentile that a value would have if its journal joined a category; `sorted` ascending. */
 export function percentileAmong(sorted, value) {
   const first = test => { let a = 0, b = sorted.length; while (a < b) { const m = (a + b) >> 1; if (test(sorted[m])) b = m; else a = m + 1 } return a }
-  const lower = first(v => v >= value), notAbove = first(v => v > value), n = sorted.length + 1, above = sorted.length - notAbove
+  const lower = first(v => v >= value - TIE_EPSILON), notAbove = first(v => v > value + TIE_EPSILON), n = sorted.length + 1, above = sorted.length - notAbove
   return calculatePercentile(above + 1 + (notAbove - lower) / 2, n)
 }
 
@@ -45,8 +44,8 @@ export function positionOf(value, subjects, ranked) {
     return { category, share: share / total, percentile, quartile }
   })
   const [best, agreement] = [...support].sort((a, b) => b[1] - a[1])[0] ?? [null, 0]
-  // Shares are sums of rounded weights: exactly 90% must pass in whatever order they were added.
-  return { quartile: agreement >= POSITION_AGREEMENT - 1e-9 ? best : null, agreement, categories }
+  // Weights are stored as FLOAT, seven digits: exactly 90% must pass whatever they were added up from.
+  return { quartile: agreement >= POSITION_AGREEMENT - 1e-6 ? best : null, agreement, categories }
 }
 
 const SUBJECT_ONLY = new Set(['no_single_category', 'subject_uncertain'])
