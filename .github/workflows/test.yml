@@ -43,6 +43,7 @@ jobs:
             screening
             taxonomy
             registry
+            benchmarks
             audits/data-quality/issn-integrity
 
       - name: Validate posi-data

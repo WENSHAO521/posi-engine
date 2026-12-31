@@ -113,5 +113,6 @@ test('unrecordedChanges: removal, hiding a publisher, editing an edition or a ru
   assert.match(changes({}, { files: [{ status: 'M', path }] })[0], /published edition was changed/)
   assert.deepEqual(changes({}, { files: [{ status: 'A', path }] }), [])
   assert.ok(isPublishedEdition('releases/POSI-R-2026.1/manifest.json'))
+  assert.ok(isPublishedEdition('benchmarks/GB-2025-shadow.1/categories.json'))
   assert.ok(!isPublishedEdition('rankings/citation/summary.json'))
 })
