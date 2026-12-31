@@ -1,0 +1,197 @@
+{
+ "note": "Journals whose Journal Impact Factor was withheld for anomalous citation patterns, by data year, as published by Clarivate or reported by Retraction Watch. Used only to see whether the signals find cases that others found; never an input. Kind: self, stacking, or null where the source does not say. Cuadernos de Economía (2023) is left out because several journals have that title.",
+ "retrieved_at": "2026-12-31",
+ "years": {
+  "2025": {
+   "source": "https://journalcitationreports.zendesk.com/hc/en-gb/articles/28351398819089-Title-Suppressions",
+   "journals": [
+    {
+     "issn": "1476-7333",
+     "kind": "self"
+    },
+    {
+     "issn": "0718-8706",
+     "kind": "self"
+    },
+    {
+     "issn": "2734-844X",
+     "kind": "self"
+    },
+    {
+     "issn": "1078-3466",
+     "kind": "self"
+    },
+    {
+     "issn": "1592-6117",
+     "kind": "stacking"
+    },
+    {
+     "issn": "2663-8851",
+     "kind": "stacking"
+    },
+    {
+     "issn": "1947-315X",
+     "kind": "stacking"
+    },
+    {
+     "issn": "2521-7194",
+     "kind": "stacking"
+    }
+   ]
+  },
+  "2024": {
+   "source": "https://retractionwatch.com/2025/06/18/clarivate-impact-factor-suppression-list-2025-self-citation-stacking/",
+   "journals": [
+    {
+     "issn": "0974-1658",
+     "kind": "self"
+    },
+    {
+     "issn": "2278-9839",
+     "kind": "self"
+    },
+    {
+     "issn": "1386-0291",
+     "kind": "self"
+    },
+    {
+     "issn": "0301-1208",
+     "kind": "self"
+    },
+    {
+     "issn": "1995-6665",
+     "kind": "self"
+    },
+    {
+     "issn": "1793-7116",
+     "kind": "self"
+    },
+    {
+     "issn": "2392-7674",
+     "kind": "self"
+    },
+    {
+     "issn": "1818-9962",
+     "kind": "self"
+    },
+    {
+     "issn": "1537-6494",
+     "kind": "self"
+    },
+    {
+     "issn": "1994-4160",
+     "kind": "self"
+    },
+    {
+     "issn": "1016-2526",
+     "kind": "self"
+    },
+    {
+     "issn": "1063-5211",
+     "kind": "self"
+    },
+    {
+     "issn": "1990-7923",
+     "kind": "self"
+    },
+    {
+     "issn": "1970-9870",
+     "kind": "self"
+    },
+    {
+     "issn": "1333-1124",
+     "kind": "self"
+    },
+    {
+     "issn": "1063-4541",
+     "kind": "self"
+    },
+    {
+     "issn": "0268-2605",
+     "kind": "stacking"
+    },
+    {
+     "issn": "2307-8553",
+     "kind": "stacking"
+    },
+    {
+     "issn": "2588-4344",
+     "kind": "stacking"
+    },
+    {
+     "issn": "0925-9864",
+     "kind": "stacking"
+    }
+   ]
+  },
+  "2023": {
+   "source": "https://retractionwatch.com/2024/06/27/seventeen-journals-lose-impact-factors-for-suspected-citation-manipulation",
+   "journals": [
+    {
+     "issn": "1792-8036",
+     "kind": null
+    },
+    {
+     "issn": "2277-470X",
+     "kind": null
+    },
+    {
+     "issn": "0737-8831",
+     "kind": null
+    },
+    {
+     "issn": "2063-9538",
+     "kind": null
+    },
+    {
+     "issn": "2218-6867",
+     "kind": null
+    },
+    {
+     "issn": "0031-0808",
+     "kind": null
+    },
+    {
+     "issn": "0026-4806",
+     "kind": null
+    },
+    {
+     "issn": "0016-5670",
+     "kind": null
+    },
+    {
+     "issn": "2010-4952",
+     "kind": null
+    },
+    {
+     "issn": "2010-0078",
+     "kind": null
+    },
+    {
+     "issn": "1609-1833",
+     "kind": null
+    },
+    {
+     "issn": "0192-4788",
+     "kind": null
+    },
+    {
+     "issn": "0301-4207",
+     "kind": null
+    },
+    {
+     "issn": "2364-4966",
+     "kind": null
+    },
+    {
+     "issn": "0020-0255",
+     "kind": null
+    },
+    {
+     "issn": "0944-1344",
+     "kind": null
+    }
+   ]
+  }
+ }
+}

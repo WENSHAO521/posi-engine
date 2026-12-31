@@ -12,6 +12,7 @@ import { computeAutoPqf } from '../scripts/directory/auto-pqf.mjs'
 import { rankCitationEdition } from '../src/citation-ranking.mjs'
 import { calculatePNCI, buildBaselines } from '../src/pnci.mjs'
 import { EDITORIAL_GOVERNANCE_ITEMS, RESEARCH_INTEGRITY_ITEMS, INFRASTRUCTURE_ITEMS } from '../src/ajr-early-stage.mjs'
+import { assess, usualByCategory } from '../src/integrity/signals.mjs'
 import { TRANSPARENCY_ITEMS } from '../src/shared-dimensions.mjs'
 import { rateEarly, rateMature } from '../src/ajr2/score.mjs'
 import { classifyStage } from '../src/ajr2/stage.mjs'
@@ -82,6 +83,11 @@ test('Citation Ranking 2.0 (shadow) does not read who publishes the journal', ()
   const js = Array.from({ length: 60 }, (_, i) => blind({ id: `J${i}`, value: i, benchmark: 'standard', category: 'P1.01', left_at: null }))
   const guest = blind({ id: 'G', value: 99, benchmark: null, category: null, left_at: 'subject_uncertain', subjects: [{ category: 'P1.01', share: 1 }] })
   assert.deepEqual(rankEdition([...js, guest]).slice(-2).map(r => r.quartile), ['Q1', 'Q1'])
+})
+
+test('citation anomaly signals do not read who publishes the journal', () => {
+  const row = blind({ j: 1, category: 'P1.01', items: 50, citations: 100, self: 60, one_source: 0, bulk: 0, top_item: 5, squares: 400, works: 20, works_with_references: 20, sources: [], prior: null })
+  assert.equal(assess(row, usualByCategory([row])).status, 'RISK_FLAG')
 })
 
 test('no engine source names a related party or its journals\' sites', () => {
