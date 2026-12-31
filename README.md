@@ -117,6 +117,22 @@ posi-data pull request that merges itself; the others keep their published
 score and are listed in an issue here for an editorial decision. A source that
 does not answer never counts against a journal: it gets no score that month.
 
+## Governance checks
+
+posi-data's [GOVERNANCE-1.0.md](https://github.com/WENSHAO521/posi-data/blob/master/GOVERNANCE-1.0.md)
+sets the rules; `src/governance.mjs` holds the ones a program can check.
+
+- `scripts/validate-against-schema.mjs` checks the registers in posi-data's
+  `governance/`. A version constant here must be registered there first, or
+  every posi-data pull request fails, the automated ones included.
+- `scripts/governance/check-evaluation-changes.mjs` refuses a posi-data pull
+  request that changes a published evaluation without a routine run or a
+  recorded decision.
+- `scripts/governance/review-status.mjs` writes the independent-review status;
+  `build-review-package.mjs` prepares the materials for a reviewer.
+- `test/equal-treatment.test.mjs` fails if a scoring function reads who
+  publishes a journal.
+
 ## Modules
 
 | Area | Modules |

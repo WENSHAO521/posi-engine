@@ -42,6 +42,7 @@ import { validateSupersessionRows } from '../src/migration/supersession.mjs'
 import { lineageFindings } from '../src/identity/journal-identity.mjs'
 import { taxonomyFindings } from '../src/subjects/taxonomy.mjs'
 import { TOPICS } from '../src/subjects/classify.mjs'
+import { governanceFindings } from '../src/governance.mjs'
 
 function arg(name, fallback = null) {
   const i = process.argv.indexOf(`--${name}`)
@@ -233,6 +234,42 @@ try {
     console.log(`Validated ${events.length} journal lineage event(s)`)
   }
 } catch (e) { errors++; console.log('INVALID journal lineage check could not run:', e.message) }
+
+// governance/: the methodology, related-party, decision and review registers against schema/governance.schema.json, and
+// against each other, the Core Collection and this engine's version constants (GOVERNANCE-1.0.md). A posi-data without
+// the schema has no governance registers yet; with the schema, every file must be there.
+try {
+  const schemaFile = join(posiDataDir, 'schema/governance.schema.json')
+  if (!existsSync(schemaFile)) {
+    console.log('No schema/governance.schema.json in this posi-data; governance registers not checked')
+  } else {
+    const schema = JSON.parse(readFileSync(schemaFile, 'utf-8'))
+    ajv.addSchema(schema)
+    const read = f => readFileSync(join(posiDataDir, 'governance', f), 'utf-8')
+    const load = (name, def) => {
+      const validate = ajv.getSchema(`${schema.$id}#/$defs/${def}`)
+      const items = name.endsWith('.jsonl') ? read(name).split('\n').filter(l => l.trim()).map(l => JSON.parse(l)) : [JSON.parse(read(name))]
+      for (const item of items) if (!validate(item)) { errors++; console.log(`INVALID governance/${name} ${item.decision_id ?? item.review_id ?? ''}:`, JSON.stringify(validate.errors)) }
+      return items
+    }
+    const before = errors
+    const [{ methods }] = load('methodologies.json', 'methodologies')
+    const [{ parties }] = load('related-parties.json', 'related_parties')
+    const decisions = load('decisions.jsonl', 'decision')
+    const reviews = load('reviews.jsonl', 'review')
+    const [status] = load('review-status.json', 'review_status')
+    // Contradictions are only worth reporting between files that have the right shape.
+    if (errors === before) {
+      const engineVersions = new Map()
+      for (const { engine_constant: c } of methods.filter(m => m.status === 'in_force' && m.engine_constant)) {
+        engineVersions.set(`${c.module}#${c.export}`, (await import(new URL(`../${c.module}`, import.meta.url)))[c.export])
+      }
+      const core = JSON.parse(readFileSync(join(posiDataDir, 'corpus/core-collection.json'), 'utf-8'))
+      for (const f of governanceFindings({ methods, parties, decisions, reviews, status, core, engineVersions })) { errors++; console.log(`INVALID governance ${f}`) }
+    }
+    console.log(`Checked governance registers: ${methods.length} methods, ${parties.length} related parties, ${decisions.length} decisions, ${reviews.length} independent reviews`)
+  }
+} catch (e) { errors++; console.log('INVALID governance check could not run:', e.message) }
 
 // metrics/**/*.json
 try {
