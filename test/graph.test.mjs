@@ -129,6 +129,7 @@ test('a row of the graph expands to a full relation record', () => {
   const sources = { openalex_snapshot: { bit: 1, version: '2026-10-14' }, opencitations: { bit: 2, version: 'v8' } }
   const e = graphEdgeRecord({ citing: 20, cited: 11, src: 3 }, { sources, observedAt: '2026-12-31', citing: { j: 5, d: '2024-01-01' }, cited: { j: 5, d: '2020-01-01', retracted: true } })
   assert.equal(e.verification_status, 'multiple_sources')
+  assert.equal(e.match_confidence, 'identifier')
   assert.equal(e.self_citation_status, 'journal_self_citation')
   assert.equal(e.retraction_status, 'cited_retracted')
   assert.match(e.citation_edge_id, /^POSI-C-[0-9a-f]{20}$/)

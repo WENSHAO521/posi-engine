@@ -132,7 +132,8 @@ does not answer never counts against a journal: it gets no score that month.
 | Data sources | `sources/capabilities.json` (what each source offers and what its terms allow), `sources/registry.mjs` (refuses a use the terms do not allow), `sources/client.mjs` (pacing, retries, circuit breaker, cache, provenance), `sources/adapters.mjs`, `observation.mjs` (why a value is missing; a failed request is never a zero) |
 | Work identity | `identity/work-identifiers.mjs` (POSI work ids; a DOI is one identifier among several), `identity/work-match.mjs` (matching without a DOI; the title alone never merges) |
 | Journal identity | `identity/journal-identity.mjs` (corpus entry to permanent id, successors of vanished keys, lineage) |
-| Citation relations | `citations/edges.mjs` (one relation per pair of works, every source kept as evidence), `citations/openalex-extract.mjs` |
+| Citation relations | `citations/edges.mjs` (one relation per pair of works, every source kept as evidence) |
+| Citation graph (experimental) | `graph/openalex-sql.mjs`, `graph/opencitations-sql.mjs` (reading the bulk data), `graph/union-sql.mjs` (GRAPH-0.1), `graph/inventory.mjs` (INVENTORY-0.1), `graph/quality.mjs` (QUALITY-0.1), `scripts/graph/`; run by `citation-graph.yml` |
 | Identity | `migration/` (normalize, dedupe, mint, supersession), `showjcr/` (bibliographic identity cross-check only) |
 | Releases | `release.mjs` (PJR manifests) |
 
@@ -161,8 +162,9 @@ node scripts/rate-mature.mjs --corpus ../posi-data/corpus/global-benchmark.json 
   --pci ../posi-data/audits/pjr-seed-corpus/pjr-seed-corpus-global993-2026/pci \
   --out-corpus work/global-benchmark.rated.json --out-report work/rate-mature-report
 
-# One shard of the citation relations in the OpenAlex snapshot (streamed, nothing kept but the result)
-node scripts/citations/extract-openalex-shard.mjs --shard 1/1000 --from-year 2021 --until-year 2026 --out out/edges
+# Publication inventory, citation graph and data quality (order and options: .github/workflows/citation-graph.yml)
+node scripts/graph/extract-openalex.mjs --out oa --from-year 2021 --until-year 2026 --max-batches 1   # a trial: about 3 GB of the snapshot
+node scripts/graph/show-relations.mjs --graph g --doi 10.x/y                                          # who cites a work, with the evidence
 
 # Permanent ids of a corpus, and successors of keys gone since an earlier one (a report; writes no id)
 node scripts/identity/resolve-corpus-identities.mjs --corpus corpus.json.gz --previous earlier.json.gz --posi-data ../posi-data --out out/ids

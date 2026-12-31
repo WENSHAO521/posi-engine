@@ -25,7 +25,7 @@ const db = await openDuck({ tmp: join(out, 'spill'), memory: arg('memory', '12GB
 const counts = join(out, 'work-counts.parquet')
 if (!existsSync(counts)) {
   const jw = `(SELECT * FROM '${graph}/journal-works.parquet' WHERE y BETWEEN ${from} AND ${until})`
-  await db.parquet(`SELECT * EXCLUDE (s, d, vol, iss, xpac), ${workStateSql} AS state FROM (${worksWithCitationsSql(jw, `'${graph}/work-citations-*.parquet'`, until)}) ORDER BY j, y, w`, counts)
+  await db.parquet(`SELECT * EXCLUDE (s, d, xpac), ${workStateSql} AS state FROM (${worksWithCitationsSql(jw, `'${graph}/work-citations-*.parquet'`, until)}) ORDER BY j, y, w`, counts)
 }
 await db.parquet(distributionSql(`'${counts}'`, from, until), join(out, 'distribution.parquet'))
 

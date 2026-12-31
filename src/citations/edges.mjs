@@ -58,7 +58,8 @@ export function graphEdgeRecord(row, { sources, observedAt, citing = null, cited
     citation_edge_id: edgeId(a, b), citing_work_id: a, cited_work_id: b, citing_openalex: `W${row.citing}`, cited_openalex: `W${row.cited}`,
     citing_publication_date: citing?.d ?? null, cited_publication_date: cited?.d ?? null,
     source_records: records, first_observed_at: observedAt, last_verified_at: observedAt,
-    match_confidence: 'exact', verification_status: records.length > 1 ? 'multiple_sources' : 'single_source', citation_type: 'reference_list',
+    // OpenCitations joins works by identifier; how OpenAlex matched a reference is not stated in its data.
+    match_confidence: row.src & (sources.opencitations?.bit ?? 0) ? 'identifier' : 'as_stated_by_source', verification_status: records.length > 1 ? 'multiple_sources' : 'single_source', citation_type: 'reference_list',
     self_citation_status: citing && cited ? (citing.j === cited.j ? 'journal_self_citation' : 'not_journal_self_citation') : 'not_checked',
     retraction_status: [[citing, 'citing_retracted'], [cited, 'cited_retracted']].filter(([w]) => w?.retracted).map(([, s]) => s).join('+') || (citing && cited ? 'none' : 'not_checked'),
     anomaly_status: 'not_checked', schema_version: EDGE_SCHEMA_VERSION,

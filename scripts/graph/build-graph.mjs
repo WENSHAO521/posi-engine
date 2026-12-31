@@ -53,7 +53,8 @@ await db.run(`CREATE TEMP TABLE citing AS SELECT * FROM ${t('citing.parquet')}`)
 const total = {}
 for (let b = 0; b < buckets; b++) {
   const nn = String(b).padStart(2, '0'), file = at(`edges-${nn}.parquet`), counts = join(tmp, `counts-${nn}.json`)
-  const part = dir => `(SELECT * FROM read_parquet('${join(tmp, dir, `b=${b}`)}/*.parquet', hive_partitioning = false))`
+  // A bucket no relation of a source falls into has no directory.
+  const part = dir => (existsSync(join(tmp, dir, `b=${b}`)) ? `(SELECT * FROM read_parquet('${join(tmp, dir, `b=${b}`)}/*.parquet', hive_partitioning = false))` : '(SELECT 0::BIGINT AS citing, 0::BIGINT AS cited, 0 AS y WHERE false)')
   await step(`bucket ${nn}`, counts, async p => {
     await db.run(`CREATE OR REPLACE TEMP TABLE edge AS ${unionSql(part('oa'), part('oc'))}`)
     await db.parquet('SELECT cited, citing, y, src FROM edge ORDER BY cited, citing', file)
@@ -68,7 +69,7 @@ const reports = (dir, re) => readdirSync(dir).filter(f => re.test(f)).map(f => J
 const oaReports = reports(oa, /^batch-.*\.json$/), ocReports = reports(oc, /^index-.*\.json$/)
 const sum = (rows, k) => rows.reduce((n, r) => n + r[k], 0)
 const summary = {
-  graph_version: GRAPH_VERSION, inventory_version: INVENTORY_VERSION, eligible_types: ELIGIBLE_TYPES, citing_years: [from, until], buckets,
+  observed_at: new Date().toISOString().slice(0, 10), graph_version: GRAPH_VERSION, inventory_version: INVENTORY_VERSION, eligible_types: ELIGIBLE_TYPES, citing_years: [from, until], buckets,
   sources: {
     openalex_snapshot: { date: oaReports[0].snapshot, batches: oaReports.length, batches_expected: oaReports[0].batches, works: sum(oaReports, 'records'), relations: sum(oaReports, 'edges') },
     opencitations: { dump: ocReports[0].dump, published: ocReports[0].published, files: ocReports.length, relations_all_years: sum(ocReports, 'records'), relations_read: (await db.one(`SELECT count(*) AS n FROM ${INDEX}`)).n },
