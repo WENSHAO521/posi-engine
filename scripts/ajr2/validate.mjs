@@ -60,7 +60,7 @@ const db = await openDuck({ memory: a.memory })
 {
   await db.run(`CREATE TEMP TABLE yc AS SELECT j, y, count(*)::INTEGER AS n FROM '${a.graph}/journal-works-*.parquet' WHERE ty IN (${ITEM_TYPES.map(t => `'${t}'`).join(', ')}) AND NOT duplicate AND y BETWEEN 2015 AND 2025 AND j IN (SELECT j FROM '${a.graph}/journal-sources.parquet' WHERE corpus_id IS NOT NULL) GROUP BY j, y`)
   const counts = new Map(); for (const r of await db.rows('SELECT * FROM yc')) { if (!counts.has(r.j)) counts.set(r.j, new Array(11).fill(0)); counts.get(r.j)[r.y - 2015] = r.n }
-  const start = new Map((await db.rows(`SELECT j, min(corpus_id) AS c FROM '${a.graph}/journal-sources.parquet' WHERE corpus_id IS NOT NULL GROUP BY j`)).map(r => [r.c, r.j])), rows = journals.map(j => ({ c: counts.get(start.get(j.corpus_id)), s: Number(j.start.slice(0, 4)) * 12 + Number(j.start.slice(5, 7)) - 1 })).filter(r => r.c)
+  const start = new Map((await db.rows(`SELECT j, min(corpus_id) AS c FROM '${a.graph}/journal-sources.parquet' WHERE corpus_id IS NOT NULL GROUP BY j`)).map(r => [r.c, r.j])), rows = journals.filter(j => j.start).map(j => ({ c: counts.get(start.get(j.corpus_id)), s: Number(j.start.slice(0, 4)) * 12 + Number(j.start.slice(5, 7)) - 1 })).filter(r => r.c)
   const replay = (enter, stay) => {
     let up = 0, down = 0, back = 0, mature = 0
     for (const r of rows) {
@@ -92,9 +92,9 @@ out.totals = { ajr_e: spread(E), ajr_e_early_stage_only: spread(E.filter(r => r.
 {
   const col = p => M.map(r => r.result.parts[p].score), names = [...PARTS, 'citation'], full = M.filter(r => names.every(p => r.result.parts[p].score != null)), fcol = p => full.map(r => r.result.parts[p].score)
   const total = M.map(r => r.result.total), at = share => M.map((r, i) => share / 100 * col('citation')[i] + (1 - share / 100) * rest(r))
-  const effect = share => { const c = col('citation'), t = at(share); return round(pearson(c, t) ** 2, 2) }
-  // The points at which citation decides as much of the total as its 35 points suggest.
-  let first = 1; while (effect(first) < CITATION_SHARE / 100) first++
+  const effect = share => { const c = col('citation'), t = at(share); const r = pearson(c, t); return r == null ? null : round(r ** 2, 2) }
+  // The points at which citation decides as much of the total as its 35 points suggest; none when the sample has no spread.
+  const first = Array.from({ length: 100 }, (_, i) => i + 1).find(s => effect(s) >= CITATION_SHARE / 100) ?? null
   const change = t => ({ spearman: round(spearman(total, t)), median_change: round(q(t.map((v, i) => Math.abs(v - total[i])), 0.5), 1), other_letter: round(t.filter((v, i) => getAJRRating(v) !== M[i].result.rating).length / t.length, 2) })
   const without = p => M.map(r => { const s = shareOf(itemsOf(r, 'm').filter(i => i.part !== p)).score; return CITATION_SHARE / 100 * r.result.parts.citation.score + (1 - CITATION_SHARE / 100) * s })
   const evenParts = M.map(r => CITATION_SHARE / 100 * r.result.parts.citation.score + (1 - CITATION_SHARE / 100) * mean(PARTS.map(p => r.result.parts[p].score).filter(v => v != null)))
@@ -135,7 +135,7 @@ out.totals = { ajr_e: spread(E), ajr_e_early_stage_only: spread(E.filter(r => r.
   const language = r => (r.languages?.[0] ?? null), show = l => ({ journals: l.length, median: round(q(l.map(r => r.result.total), 0.5), 1) }), byLang = list => Object.fromEntries([...group(list, language)].filter(([, l]) => l.length >= 8).sort((x, y) => y[1].length - x[1].length).map(([k, l]) => [k, show(l)]))
   const size = r => (r.items_published < 100 ? 'under 100 items' : r.items_published < 500 ? '100-499' : '500 and more')
   out.by_group = { ajr_e_language: byLang(E), ajr_m_language: byLang(M), ajr_e_size: Object.fromEntries([...group(E, size)].map(([k, l]) => [k, show(l)])), ajr_m_size: Object.fromEntries([...group(M, size)].map(([k, l]) => [k, show(l)])), ajr_m_domain: Object.fromEntries([...group(M, r => r.category?.slice(0, 2))].sort().map(([k, l]) => [k, show(l)])) }
-  const langs = new Map(); for (const r of await db.rows(`SELECT min(corpus_id) AS c, mode(lang) AS l FROM '${a.graph}/journal-works-*.parquet' JOIN (SELECT DISTINCT j, corpus_id FROM '${a.graph}/journal-sources.parquet' WHERE corpus_id IS NOT NULL) USING (j) WHERE y >= 2015 GROUP BY j`)) langs.set(r.c, r.l)
+  const langs = new Map(); for (const r of await db.rows(`SELECT c, max_by(lang, (n, lang)) AS l FROM (SELECT j, lang, count(*) AS n FROM '${a.graph}/journal-works-*.parquet' WHERE y >= 2015 AND lang IS NOT NULL GROUP BY j, lang) JOIN (SELECT j, min(corpus_id) AS c FROM '${a.graph}/journal-sources.parquet' WHERE corpus_id IS NOT NULL GROUP BY j) USING (j) GROUP BY c`)) langs.set(r.c, r.l)
   out.stage_by_language = Object.fromEntries([...group(journals.filter(j => j.months >= 60), j => langs.get(j.corpus_id))].filter(([, l]) => l.length >= 200).sort((x, y) => y[1].length - x[1].length).map(([k, l]) => [k, { journals_60_months: l.length, ...Object.fromEntries(['mature', 'transition', 'unobserved'].map(s => [s, round(l.filter(j => j.stage === s).length / l.length, 2)])) }]))
 }
 

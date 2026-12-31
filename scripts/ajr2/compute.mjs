@@ -6,7 +6,8 @@
  *   node scripts/ajr2/compute.mjs --posi-data <dir> --graph <dir> --indicators <indicators.jsonl.gz> --subjects <journal-subjects.jsonl.gz>
  *     --pqf2 <results.jsonl[.gz]> [--pqf2 ...] --out <dir> [--as-of 2026-09-30] [--previous <stages.jsonl.gz of the check a year before>]
  *
- * --graph holds journal-works, journal-sources and journal-quality of scripts/graph/. --as-of is the last day of a month the graph covers.
+ * --graph holds journal-works, journal-sources and journal-quality of scripts/graph/. --as-of is the last day of a month the graph covers;
+ * it dates the publications, while the sites keep the day they were read.
  * --out gets journals.jsonl.gz (one line per corpus journal: history, stage, citation percentile), ratings.jsonl.gz
  * (one per journal with a PQF 2.0 record) and summary.json.
  */
@@ -54,6 +55,8 @@ if (schedules.length) await db.run(`INSERT INTO schedule_size VALUES ${schedules
 const continuity = new Map((await db.rows(windowsSql('items', 'history', 'yearly_size', asOf))).map(r => [r.j, r]))
 const schedule = new Map((await db.rows(windowsSql('items', 'history', 'schedule_size', asOf))).map(r => [r.j, r]))
 const history = await db.rows(`SELECT * REPLACE (yearly::VARCHAR AS yearly), ${monthsTo('start', asOf)}::INTEGER AS months, ${monthsTo('latest', asOf)}::INTEGER AS months_since_last FROM history`)
+// A journal without one dated eligible item keeps its line, as unknown.
+for (const { j } of await db.rows('SELECT j FROM corpus WHERE j NOT IN (SELECT j FROM history)')) history.push({ j, start: null, first: null, latest: null, months: null, months_since_last: null, items: 0, yearly: '[0,0,0,0,0]', recent: 0 })
 
 // Citation percentile within the subject category, among all journals with a PNCI. Being in the Core Collection plays no part.
 const pnci = new Map(lines(a.indicators).map(r => [r.corpus_id, r])), category = new Map()
@@ -77,8 +80,8 @@ const ratings = [], seen = new Set()
 for (const f of a.pqf2) for (const r of lines(f)) {
   if (seen.has(r.posi_id)) continue
   seen.add(r.posi_id)
-  const d = directory.get(r.posi_id) ?? {}, h = journals.get(d.j), base = { posi_id: r.posi_id, corpus_id: h?.corpus_id ?? null, site_read: r.site.readable }
-  if (!h) { ratings.push({ ...base, stage: 'unknown', model: null, reasons: ['not_in_the_inventory'] }); continue }
+  const d = directory.get(r.posi_id) ?? {}, h = journals.get(d.j), base = { posi_id: r.posi_id, corpus_id: h?.corpus_id ?? null, site_read: r.site.readable, site_assessed_at: r.assessed_at }
+  if (!h || h.stage === 'unknown') { ratings.push({ ...base, stage: 'unknown', model: null, reasons: h?.reasons ?? ['not_in_the_inventory'] }); continue }
   const p = pnci.get(h.corpus_id), w = continuity.get(d.j), sch = schedule.get(d.j)
   const input = { statuses: Object.fromEntries(r.criteria.map(c => [c.criterion_id, c.status])), category: h.category, frequency: d.frequency, schedule: sch ? { expected: sch.windows, met: sch.active } : null, year_only: h.year_only, inventory_confirmed: h.inventory_confirmed, yearly: h.yearly, items: h.items, months: h.months, citation: h.citation,
     early_citations: p?.pcs && hasValue(p.pcs.status) ? { pcs: p.pcs.value, status: p.pcs.status, items: p.pcs.items } : null }
@@ -87,10 +90,11 @@ for (const f of a.pqf2) for (const r of lines(f)) {
   ratings.push({ ...base, stage: h.stage, model: h.model, reasons: h.reasons, months: h.months, items_published: h.items, category: h.category, languages: r.site.languages, result: h.model === 'AJR-M' ? mature : h.model === 'AJR-E' ? early : null, both: { early, mature } })
 }
 
+const siteDates = ratings.map(r => r.site_assessed_at).sort()
 const count = (list, f) => list.reduce((m, x) => { const k = f(x); if (k != null) m[k] = (m[k] ?? 0) + 1; return m }, {})
 const all = [...journals.values()], old = all.filter(j => j.stage === 'transition')
 const summary = {
-  shadow: true, as_of: asOf, versions: { ajr_e: AJR_E2_VERSION, ajr_m: AJR_M2_VERSION, lifecycle: LIFECYCLE2_VERSION },
+  shadow: true, as_of: asOf, site_assessed: { from: siteDates[0] ?? null, to: siteDates.at(-1) ?? null }, versions: { ajr_e: AJR_E2_VERSION, ajr_m: AJR_M2_VERSION, lifecycle: LIFECYCLE2_VERSION },
   journals: all.length, stages: count(all, j => j.stage), transition_reasons: old.flatMap(j => j.reasons).reduce((m, r) => ({ ...m, [r]: (m[r] ?? 0) + 1 }), {}),
   mature_by_age_alone: all.filter(j => j.months >= 60).length, start_after_first_record: all.filter(j => j.start !== j.first).length,
   ratings: { journals: ratings.length, by_stage: count(ratings, r => r.stage), by_model_and_status: count(ratings.filter(r => r.result), r => `${r.model} ${r.result.status}`) },
