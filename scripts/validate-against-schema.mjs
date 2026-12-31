@@ -39,6 +39,7 @@ import { titleKey, alternateTitleText } from '../src/global-index.mjs'
 import { issnIntegrityFindings, findingKey, journalCodeAliasConflicts, parseOpenIssues } from '../src/issn-integrity.mjs'
 import { duplicateJournalIdFindings, doiFindings, parseSupersessionCsv } from '../src/data-integrity.mjs'
 import { validateSupersessionRows } from '../src/migration/supersession.mjs'
+import { lineageFindings } from '../src/identity/journal-identity.mjs'
 
 function arg(name, fallback = null) {
   const i = process.argv.indexOf(`--${name}`)
@@ -197,6 +198,22 @@ try {
     else console.log(`Checked ${rows.length} supersession row(s): all invariants pass`)
   }
 } catch (e) { errors++; console.log('INVALID supersession check could not run:', e.message) }
+
+// registry/journal-lineage.jsonl: each event against schema/journal-lineage.schema.json, naming registered journals
+// only. A posi-data without the schema has no lineage registry yet; with the schema, the file must be there.
+try {
+  const schemaFile = join(posiDataDir, 'schema/journal-lineage.schema.json')
+  if (!existsSync(schemaFile)) {
+    console.log('No schema/journal-lineage.schema.json in this posi-data; journal lineage not checked')
+  } else {
+    const validateLineage = ajv.compile(JSON.parse(readFileSync(schemaFile, 'utf-8')))
+    const events = readFileSync(join(posiDataDir, 'registry/journal-lineage.jsonl'), 'utf-8').split('\n').filter(l => l.trim()).map(l => JSON.parse(l))
+    const registered = new Set(readFileSync(join(posiDataDir, 'registry/journal-id-map.csv'), 'utf-8').split('\n').slice(1).map(l => l.split(',')[0].trim()).filter(Boolean))
+    for (const e of events) if (!validateLineage(e)) { errors++; console.log(`INVALID lineage ${e.event_id}:`, JSON.stringify(validateLineage.errors)) }
+    for (const f of lineageFindings(events, registered)) { errors++; console.log(`INVALID lineage ${f}`) }
+    console.log(`Validated ${events.length} journal lineage event(s)`)
+  }
+} catch (e) { errors++; console.log('INVALID journal lineage check could not run:', e.message) }
 
 // metrics/**/*.json
 try {

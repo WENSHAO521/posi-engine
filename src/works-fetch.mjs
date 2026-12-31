@@ -297,8 +297,9 @@ export function dataciteToCrossrefItem(a) {
       }
     }),
     ...(abstract ? { abstract } : {}),
-    'references-count': typeof a.referenceCount === 'number' ? a.referenceCount : 0,
-    'is-referenced-by-count': typeof a.citationCount === 'number' ? a.citationCount : 0,
+    // null, not 0, when DataCite gives no figure: a missing count is not a count of zero.
+    'references-count': typeof a.referenceCount === 'number' ? a.referenceCount : null,
+    'is-referenced-by-count': typeof a.citationCount === 'number' ? a.citationCount : null,
     license: (a.rightsList ?? []).filter(r => r?.rightsUri).map(r => ({ URL: r.rightsUri })),
     type: general ? DATACITE_TYPE[general] ?? general.toLowerCase() : null,
     published: isoToDateParts(issued),
