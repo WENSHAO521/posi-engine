@@ -232,16 +232,16 @@ node scripts/indicators/validate.mjs --run ind --graph gr --subjects out/subject
 
 # Global benchmark snapshot from an indicator run, its checks, and what other rules would do
 node scripts/identity/resolve-corpus-identities.mjs --corpus global-corpus.json.gz --posi-data ../posi-data --out ids
-node scripts/benchmark/build.mjs --corpus global-corpus.json.gz --identities ids/journal-identities.jsonl --run ind --graph g --subjects journal-subjects.jsonl --data ../posi-data --out benchmarks
+node scripts/benchmark/build.mjs --corpus global-corpus.json.gz --identities ids/journal-identities.jsonl --run ind --graph gr --subjects journal-subjects.jsonl --data ../posi-data --out benchmarks
 node scripts/benchmark/verify.mjs --snapshot benchmarks/GB-2025-shadow.1
-node scripts/benchmark/validate.mjs --snapshot benchmarks/GB-2025-shadow.1 --run ind --graph g --subjects journal-subjects.jsonl --corpus global-corpus.json.gz --data ../posi-data --out validation.json
+node scripts/benchmark/validate.mjs --snapshot benchmarks/GB-2025-shadow.1 --run ind --graph gr --subjects journal-subjects.jsonl --corpus global-corpus.json.gz --data ../posi-data --out validation.json
 
 # Shadow Citation Ranking 2.0 over a benchmark snapshot, then its stability and what separates it from the published edition
-node scripts/ranking2/build.mjs --snapshot benchmarks/GB-2025-shadow.1 --run ind --graph g --subjects out/subjects --out rank
-node scripts/ranking2/validate.mjs --ranking rank --snapshot benchmarks/GB-2025-shadow.1 --run ind --graph g --subjects out/subjects --data ../posi-data --out validation.json
+node scripts/ranking2/build.mjs --snapshot benchmarks/GB-2025-shadow.1 --run ind --graph gr --subjects out/subjects --out rank
+node scripts/ranking2/validate.mjs --ranking rank --snapshot benchmarks/GB-2025-shadow.1 --run ind --graph gr --subjects out/subjects --data ../posi-data --out validation.json
 
-# What a new indicator run changed in it, by kind of DOI
-node scripts/ranking2/compare-runs.mjs --before rank-old --before-snapshot benchmarks/GB-2025-shadow.1 --after rank --after-snapshot benchmarks/GB-2025-shadow.2 --run ind --graph g --recall recall/recall.json --out comparison.json
+# What a new indicator run changed in it, also by kind of DOI and by share of retracted items
+node scripts/ranking2/compare-runs.mjs --before rank-old --before-snapshot benchmarks/GB-2025-shadow.1 --after rank --after-snapshot benchmarks/GB-2025-shadow.2 --run ind --graph gr --recall recall/recall.json --out comparison.json
 
 # Shadow AJR 2.0: the stage of every corpus journal, and ratings of the journals with a PQF 2.0 record; then the checks
 node scripts/ajr2/compute.mjs --posi-data ../posi-data --graph gr --indicators ind/indicators.jsonl.gz --subjects out/subjects-works/journal-subjects.jsonl.gz --pqf2 pqf2-results.jsonl --out ajr2
