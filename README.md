@@ -171,6 +171,7 @@ Systems' stock text, which is not a journal's own statement.
 | Citation relations | `citations/edges.mjs` (one relation per pair of works, every source kept as evidence) |
 | Citation graph (experimental) | `graph/openalex-sql.mjs`, `graph/opencitations-sql.mjs` (reading the bulk data), `graph/union-sql.mjs` (GRAPH-0.1), `graph/inventory.mjs` (INVENTORY-0.1), `graph/quality.mjs` (QUALITY-0.1), `scripts/graph/`; run by `citation-graph.yml` |
 | Citation indicators (shadow) | `indicators/definitions.mjs` (versions, windows, limits, reliability), `indicators/indicators-sql.mjs` (PCI, PCS and PNCI over the citation graph), `indicators/reference.mjs` (the same rules in plain code, for the tests), `scripts/indicators/`. The published values still come from `pci.mjs`, `pcs.mjs` and `pnci.mjs` |
+| AJR 2.0 (shadow) | `ajr2/definitions.mjs` (versions, items, points, limits), `ajr2/stage.mjs` (which model fits a journal), `ajr2/score.mjs` (AJR-E 2.0, AJR-M 2.0, range), `ajr2/journal-sql.mjs` (history from the publication inventory), `scripts/ajr2/`. The published ratings still come from `ajr-early-stage.mjs`, `ajr-mature.mjs` and `lifecycle.mjs` |
 | Identity | `migration/` (normalize, dedupe, mint, supersession), `showjcr/` (bibliographic identity cross-check only) |
 | Releases | `release.mjs` (PJR manifests) |
 
@@ -217,6 +218,10 @@ node scripts/subjects/check-against-doaj.mjs --subjects out/subjects/journal-sub
 # Shadow PCI, PCS and PNCI from a citation graph run and the subjects of its publications; then the comparison with the published values
 node scripts/indicators/compute.mjs --graph g --subjects out/subjects --out ind --year 2025
 node scripts/indicators/validate.mjs --run ind --graph g --subjects out/subjects --data ../posi-data --out validation.json
+
+# Shadow AJR 2.0: the stage of every corpus journal, and ratings of the journals with a PQF 2.0 record; then the checks
+node scripts/ajr2/compute.mjs --posi-data ../posi-data --graph g --indicators ind/indicators.jsonl.gz --subjects out/subjects-works/journal-subjects.jsonl.gz --pqf2 pqf2-results.jsonl --out ajr2
+node scripts/ajr2/validate.mjs --run ajr2 --graph g --indicators ind/indicators.jsonl.gz --normalized ind/normalized.parquet --posi-data ../posi-data --out validation.json
 
 # Subjects of publications, and of journals by what they published since 2021, from a citation graph run
 node scripts/subjects/classify-works.mjs --graph graph/ --topics oa/ --out out/subjects-works --subjects out/subjects/journal-subjects.jsonl
