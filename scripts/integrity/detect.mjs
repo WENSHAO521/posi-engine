@@ -54,7 +54,7 @@ for (const [k, r] of rows) {
 }
 
 const round = v => (typeof v === 'number' && !Number.isInteger(v) ? Number(v.toPrecision(4)) : v), corpusOf = j => journals.get(j) ?? `openalex:S${j}`
-const lines = new Map(), summary = { shadow: true, version: INTEGRITY_VERSION, limits: LIMITS, graph: { graph_version: run.graph_version, openalex_snapshot: run.sources.openalex_snapshot.date, opencitations: run.sources.opencitations.dump }, journals: journals.size, years: {} }
+const lines = new Map(), summary = { shadow: true, version: INTEGRITY_VERSION, limits: LIMITS, graph: { graph_version: run.graph_version, openalex_snapshot: run.sources.openalex_snapshot.date, opencitations: run.sources.opencitations.dump }, updates: run.updates, journals: journals.size, years: {} }
 const count = (o, k) => { o[k] = (o[k] ?? 0) + 1 }
 for (const t of years) {
   const list = [...rows.values()].filter(r => r.t === t), usual = usualByCategory(list), s = { status: { NOT_ASSESSED: journals.size - list.length }, priority: {}, reasons: {}, signals: {}, rises: {} }

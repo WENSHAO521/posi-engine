@@ -172,7 +172,7 @@ Systems' stock text, which is not a journal's own statement.
 | Citation relations | `citations/edges.mjs` (one relation per pair of works, every source kept as evidence) |
 | Citation graph (experimental) | `graph/openalex-sql.mjs`, `graph/opencitations-sql.mjs` (reading the bulk data), `graph/union-sql.mjs` (GRAPH-0.1), `graph/inventory.mjs` (INVENTORY-0.1), `graph/quality.mjs` (QUALITY-0.1), `scripts/graph/`; run by `citation-graph.yml` |
 | Citation indicators (shadow) | `indicators/definitions.mjs` (versions, windows, limits, reliability), `indicators/indicators-sql.mjs` (PCI, PCS and PNCI over the citation graph), `indicators/observability.mjs` (for which kinds of DOI no citation means zero), `indicators/reference.mjs` (the same rules in plain code, for the tests), `scripts/indicators/`. The published values still come from `pci.mjs`, `pcs.mjs` and `pnci.mjs` |
-| Work updates (experimental) | `updates/kinds.mjs` (kinds, version), `updates/parse.mjs` (Crossref, Retraction Watch, PubMed), `updates/register.mjs` (one record per work, dates, status), `updates/policy.mjs` (PJR-SPEC § 7: which citations stop counting), `scripts/updates/`. No indicator reads the register yet |
+| Work updates (experimental) | `updates/kinds.mjs` (kinds, version), `updates/parse.mjs` (Crossref, Retraction Watch, PubMed), `updates/register.mjs` (one record per work, dates, status), `updates/policy.mjs` (PJR-SPEC § 7: which citations stop counting), `updates/notices.mjs` (which publications are only a notice), `updates/graph-sql.mjs` (both applied to the citation graph), `scripts/updates/`. Read by the shadow citation indicators, AJR 2.0 and the citation signals; by nothing published |
 | Global benchmark (shadow) | `benchmark/eligibility.mjs` (who is in the comparison population and every reason for leaving it), `benchmark/describe.mjs` (descriptions used to look for bias, read by no rule), `benchmark/snapshot.mjs` (totals, checks and changes between snapshots), `scripts/benchmark/`. The published ranking keeps the cohort rule of `evaluation.mjs` |
 | Citation Ranking 2.0 (shadow) | `ranking2/rank.mjs` (ranks over a benchmark snapshot, categories that cannot be ranked, positions of journals without a certain subject), `ranking2/resample.mjs` (how far a rank depends on which publications are in the window), `ranking2/compare.mjs` (movement between two rankings), `scripts/ranking2/`. The published ranking still comes from `citation-ranking.mjs` |
 | AJR 2.0 (shadow) | `ajr2/definitions.mjs` (versions, items, points, limits), `ajr2/stage.mjs` (which model fits a journal), `ajr2/score.mjs` (AJR-E 2.0, AJR-M 2.0, range), `ajr2/journal-sql.mjs` (history from the publication inventory), `scripts/ajr2/`. The published ratings still come from `ajr-early-stage.mjs`, `ajr-mature.mjs` and `lifecycle.mjs` |
@@ -223,8 +223,12 @@ node scripts/subjects/check-against-doaj.mjs --subjects out/subjects/journal-sub
 # First which DOIs exist (doi.org, about an hour) and how well citations of each kind of DOI are found (Semantic Scholar, about 40 minutes)
 node scripts/graph/check-doi-registration.mjs --graph g --out doi-registration.jsonl
 node scripts/indicators/measure-recall.mjs --graph g --registration doi-registration.jsonl --out recall --items 8000
-node scripts/indicators/compute.mjs --graph g --subjects out/subjects --registration doi-registration.jsonl --recall recall/recall.json --out ind --year 2025
-node scripts/indicators/validate.mjs --run ind --graph g --subjects out/subjects --registration doi-registration.jsonl --data ../posi-data --out validation.json
+# Then the register of retractions (below) in place of OpenAlex's flag; gr, not g, is what the indicators, AJR 2.0 and the citation signals read
+node scripts/updates/harvest-notice-titles.mjs --graph g --register reg/register.jsonl.gz --out notice-titles.jsonl.gz
+node scripts/updates/apply-to-graph.mjs --graph g --register reg/register.jsonl.gz --notice-titles notice-titles.jsonl.gz --out gr
+node scripts/indicators/compute.mjs --graph gr --subjects out/subjects --registration doi-registration.jsonl --recall recall/recall.json --out ind --year 2025
+node scripts/indicators/recount.mjs --run ind --graph gr
+node scripts/indicators/validate.mjs --run ind --graph gr --subjects out/subjects --registration doi-registration.jsonl --data ../posi-data --out validation.json
 
 # Global benchmark snapshot from an indicator run, its checks, and what other rules would do
 node scripts/identity/resolve-corpus-identities.mjs --corpus global-corpus.json.gz --posi-data ../posi-data --out ids
@@ -240,8 +244,8 @@ node scripts/ranking2/validate.mjs --ranking rank --snapshot benchmarks/GB-2025-
 node scripts/ranking2/compare-runs.mjs --before rank-old --before-snapshot benchmarks/GB-2025-shadow.1 --after rank --after-snapshot benchmarks/GB-2025-shadow.2 --run ind --graph g --recall recall/recall.json --out comparison.json
 
 # Shadow AJR 2.0: the stage of every corpus journal, and ratings of the journals with a PQF 2.0 record; then the checks
-node scripts/ajr2/compute.mjs --posi-data ../posi-data --graph g --indicators ind/indicators.jsonl.gz --subjects out/subjects-works/journal-subjects.jsonl.gz --pqf2 pqf2-results.jsonl --out ajr2
-node scripts/ajr2/validate.mjs --run ajr2 --graph g --indicators ind/indicators.jsonl.gz --normalized ind/normalized.parquet --posi-data ../posi-data --out validation.json
+node scripts/ajr2/compute.mjs --posi-data ../posi-data --graph gr --indicators ind/indicators.jsonl.gz --subjects out/subjects-works/journal-subjects.jsonl.gz --pqf2 pqf2-results.jsonl --out ajr2
+node scripts/ajr2/validate.mjs --run ajr2 --graph gr --indicators ind/indicators.jsonl.gz --normalized ind/normalized.parquet --posi-data ../posi-data --out validation.json
 
 # Subjects of publications, and of journals by what they published since 2021, from a citation graph run
 node scripts/subjects/classify-works.mjs --graph graph/ --topics oa/ --out out/subjects-works --subjects out/subjects/journal-subjects.jsonl
@@ -254,6 +258,9 @@ node scripts/updates/check-flagged.mjs --graph g --in up
 node scripts/updates/build-register.mjs --in up --out reg --previous earlier/register.jsonl.gz
 node scripts/updates/measure-policy.mjs --graph g --register reg/register.jsonl.gz --out reg/measure --year 2025
 node scripts/updates/validate.mjs --graph g --register reg/register.jsonl.gz --measure reg/measure --out reg/validation.json
+
+# What a change of data did to the shadow indicators, AJR 2.0 and the citation signals, run by run
+node scripts/updates/compare-runs.mjs --subjects out/subjects-works/journal-subjects.jsonl.gz --indicators before=ind-old --indicators after=ind --ajr before=ajr2-old --ajr after=ajr2 --signals before=sig-old --signals after=sig --out comparison.json
 
 # Validate a posi-data checkout against its schemas
 node scripts/validate-against-schema.mjs ../posi-data

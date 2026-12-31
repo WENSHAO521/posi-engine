@@ -5,6 +5,9 @@ import { CROSSREF_CORRECTION_TYPES, CROSSREF_STATUS_TYPES, crossrefKind } from '
 import { crossrefEvents, dateOf, pubmedDate, pubmedEvents, retractionWatchEvent, titleMarkEvent } from '../src/updates/parse.mjs'
 import { citationCounts, countsSql } from '../src/updates/policy.mjs'
 import { buildRegister, firstDay } from '../src/updates/register.mjs'
+import { changesSql, journalWorksSql, touchedSql, workCitationsSql } from '../src/updates/graph-sql.mjs'
+import { articleInstead, isNotice } from '../src/updates/notices.mjs'
+import { noticesOf } from '../scripts/updates/lib.mjs'
 
 const upd = (type, doi, date, source = 'publisher') => ({ DOI: doi, type, source, updated: { 'date-parts': [date] } })
 const watch = (o = {}) => ({ 'Record ID': '1', RetractionNature: 'Retraction', RetractionDate: '3/5/2023 0:00', RetractionDOI: '10.1000/n1', RetractionPubMedID: '0', OriginalPaperDOI: '10.1000/A', OriginalPaperPubMedID: '11', Reason: '', ...o })
@@ -158,4 +161,52 @@ test('PJR-SPEC § 7: citations from a retracted work never count, citations to i
     const sql = countsSql({ citingBack: !!citing, citedBack: !!cited, backOn: date(firstDay(cited?.taken_back_on)), citedOn: date(on) })
     assert.equal((await db.one(`SELECT ${sql} AS c`)).c, expected)
   }
+})
+
+test('a notice is known by its title as well, and in doubt the publication stays an item', () => {
+  for (const t of ['Retraction Note: On cells', 'Erratum to “On cells”', '&lt;p&gt;MiR-1 in cancer [Retraction]&lt;/p&gt;', 'On cells: Retraction', 'Error in Figure 2', 'Incorrect Author Name', 'On cells: publisher’s note', 'Berichtigung: On cells',
+    'Fe de errores de «On cells»', 'June 2020 (vol. 222, no. 6, page 624.e2)', 'Authors’ correction for Euro Surveill. 2020;25(3)', 'Expression of Concern', 'Addition of Nonauthor Collaborator Names', 'Correction to: On cells', 'Retracted: On cells']) assert.equal(isNotice(t, ['correction']), true, t)
+  for (const t of ['On cells', 'Removal of dyes from water', 'Clot retraction in mice', 'Melatonin for tinnitus', '', 'A Comprehensive Model of How Prescription Errors Arise in Hospitals and What Nurses, Physicians and Pharmacists Do']) assert.equal(isNotice(t, ['correction']), false, t)
+  // The title of the corrected article, alone or quoted, is that of a notice; a comment that quotes it is not.
+  const about = ['Structure of a divergent <i>member</i> of the class']
+  for (const [t, expected] of [['Structure of a divergent member of the class', true], ['“Structure of a Divergent Member of the Class” Cell 12', true], ['Comment on “Structure of a divergent member of the class”', false], ['Structure of cells', false]]) assert.equal(isNotice(t, ['correction'], about), expected, t)
+  assert.equal(isNotice('On the structure of a cell', ['retraction'], ['RETRACTED ARTICLE: On the structure of a cell']), true)
+  assert.equal(isNotice('Editorial', ['correction'], ['Editorial']), false)
+  assert.equal(articleInstead({ refs: 10, date: '2024-01-01', about: '2020-01-01' }), 'references')
+  assert.equal(articleInstead({ refs: 0, date: '2022-07-20', about: '2025-11-03' }), 'earlier')
+  for (const p of [{ refs: 3, date: '2024-05-01', about: '2020-01-01' }, { refs: null, date: '2022-01-01', about: '2022-03-23' }, { refs: 0, date: '2022-05-01', about: null }]) assert.equal(articleInstead(p), null)
+  assert.equal(isNotice('WITHDRAWN: Melatonin for tinnitus', ['superseded']), false)
+  const records = [{ ids: { doi: ['10.1/a'] }, updates: [{ kind: 'retraction', notices: ['doi:10.1/a', 'doi:10.1/n', 'pmid:7'] }, { kind: 'correction', notices: ['doi:10.1/n'] }] }]
+  assert.deepEqual([...noticesOf(records)], [['10.1/n', { kinds: new Set(['retraction', 'correction']), works: new Set(['10.1/a']) }]])
+})
+
+test('the register applied to the graph gives what citationCounts() gives, relation by relation', async () => {
+  let seed = 11
+  const rnd = n => { seed = (seed * 48271) % 2147483647; return seed % n }
+  const day = () => `202${1 + rnd(5)}-0${1 + rnd(9)}-1${rnd(9)}`, db = await openDuck(), q = v => (v == null ? 'NULL' : typeof v === 'string' ? `'${v}'` : v)
+  const works = Array.from({ length: 300 }, (_, i) => {
+    const d = day(), kind = rnd(5)
+    return { w: i + 1, j: rnd(4), d, y: Number(d.slice(0, 4)), ty: rnd(6) ? 'article' : 'editorial', flag: rnd(6) === 0, doi: rnd(9) ? `10.1/${i}` : null, known: kind === 0 ? { back: true, on: rnd(4) ? day() : null } : kind === 1 ? { notice: true } : null }
+  })
+  const edges = [...new Map(Array.from({ length: 6000 }, () => [1 + rnd(300), 1 + rnd(300), rnd(12) === 0]).filter(([a, b]) => a !== b).map(e => [`${e[0]}|${e[1]}`, e])).values()]
+  const of = w => works[w - 1], known = w => (w.doi ? w.known : null)
+  const table = (name, columns, rows) => db.run(`CREATE TEMP TABLE ${name} AS SELECT * FROM (VALUES ${rows.map(r => `(${r.map(q).join(', ')})`).join(', ')}) t(${columns})`)
+  await table('jw', 'w, j, y, d, ty, doi, retracted, eligible', works.map(w => [w.w, w.j, w.y, { toString: () => `DATE '${w.d}'` }, w.ty, w.doi, w.flag, w.ty === 'article']))
+  await db.run(`CREATE TEMP TABLE known AS SELECT * FROM (VALUES ${works.filter(known).map(w => `('${w.doi}', ${!!w.known.back}, ${w.known.on ? `DATE '${w.known.on}'` : 'NULL::DATE'}, ${!!w.known.notice})`).join(', ')}) t(doi, back, back_on, notice)`)
+  await table('e', 'citing, cited, rec, y', edges.map(([a, b, rec]) => [a, b, rec, of(a).y]))
+  // As build-graph.mjs counts: OpenAlex's flag on the citing work only.
+  await db.run('CREATE TEMP TABLE wc AS SELECT e.cited AS w, e.y AS cy, count(*) FILTER (NOT e.rec) AS n, count(*) FILTER (NOT e.rec AND a.eligible AND NOT a.retracted)::UINTEGER AS nj, count(*) FILTER (NOT e.rec AND a.eligible AND NOT a.retracted AND a.j = b.j)::UINTEGER AS nj_self FROM e JOIN jw a ON a.w = e.citing JOIN jw b ON b.w = e.cited GROUP BY ALL')
+  await db.run(`CREATE TEMP TABLE after AS ${journalWorksSql('jw', 'known')}`)
+  await db.run(`CREATE TEMP TABLE touched AS ${touchedSql('jw', 'after')}`)
+  await db.run(`CREATE TEMP TABLE changes AS ${changesSql('e', 'touched', 'after')}`)
+  const got = new Map((await db.rows(workCitationsSql('wc', 'changes'))).map(r => [`${r.w}|${r.cy}`, [r.nj, r.nj_self, r.nj_after_back]])), expected = new Map([...got.keys()].map(k => [k, [0, 0, 0]]))
+  const back = w => (known(w)?.back ? { taken_back_on: w.known.on } : null)
+  for (const [a, b, rec] of edges) {
+    const citing = of(a), cited = of(b), x = expected.get(`${b}|${citing.y}`)
+    if (rec || citing.ty !== 'article' || known(citing)?.notice) continue
+    if (citationCounts(back(cited), back(citing), citing.d)) { x[0]++; if (citing.j === cited.j) x[1]++ } else if (!back(citing)) x[2]++
+  }
+  assert.deepEqual([...got].sort(), [...expected].sort())
+  assert.ok([...got.values()].some(v => v[2] > 0))
+  assert.deepEqual(await db.rows("SELECT DISTINCT eligible, retracted FROM after WHERE ty = 'notice'"), [{ eligible: false, retracted: false }])
 })

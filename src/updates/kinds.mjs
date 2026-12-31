@@ -9,6 +9,8 @@ export const UPDATE_KINDS = Object.freeze(['retraction', 'withdrawal', 'removal'
 // `superseded`: withdrawn because it is out of date or a later version took its place. Nothing in it was called wrong.
 /** Kinds that take the whole work back. Citations to and from it stop counting (PJR-SPEC.md § 7). */
 export const TAKEN_BACK = Object.freeze(['retraction', 'withdrawal', 'removal'])
+/** The statuses such a work has in the register. */
+export const TAKEN_BACK_STATUSES = Object.freeze(['retracted', 'withdrawn'])
 
 /**
  * Crossref's update types. Members write them by hand, so misspellings occur; each one seen is listed, none is

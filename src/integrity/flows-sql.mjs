@@ -1,5 +1,6 @@
 /** Journal-to-journal citation flows from the citation graph run (scripts/graph/). Pure functions, no I/O. */
 import { ITEM_TYPES } from '../indicators/definitions.mjs'
+import { countsSql } from '../updates/policy.mjs'
 
 /** One work that gives a journal this many citations in one window is counted as a bulk source. */
 export const BULK_FROM = 10
@@ -8,20 +9,20 @@ const types = ITEM_TYPES.map(t => `'${t}'`).join(', ')
 
 /** Citing works as the shadow indicators count them: articles and reviews in journals, not retracted. */
 export const citingSql = (journalWorks, [from, until]) => `
-SELECT w, j, y FROM ${journalWorks} WHERE eligible AND NOT retracted AND y BETWEEN ${from} AND ${until}`
+SELECT w, j, y, d FROM ${journalWorks} WHERE eligible AND NOT retracted AND y BETWEEN ${from} AND ${until}`
 
 /** Citing works for which OpenAlex holds no reference, but which the graph has citing something, whatever its age or type. */
 export const otherReferencesSql = (edges, journalWorks, [from, until]) => `
 SELECT DISTINCT e.citing AS w FROM ${edges} e SEMI JOIN (${citingSql(journalWorks, [from, until])} AND coalesce(refs, 0) = 0) k ON k.w = e.citing`
 
-/** Items as the shadow indicators count them, with the citations to retracted ones left out. */
+/** Items as the shadow indicators count them, with the day a work was taken back. */
 export const citedSql = (journalWorks, bucket, buckets) => `
-SELECT w, j, y, doi IS NOT NULL AS doi FROM ${journalWorks} WHERE ty IN (${types}) AND NOT duplicate AND NOT retracted AND w % ${buckets} = ${bucket}`
+SELECT w, j, y, doi IS NOT NULL AS doi, retracted, back_on FROM ${journalWorks} WHERE ty IN (${types}) AND NOT duplicate AND w % ${buckets} = ${bucket}`
 
 /** One row per counted citation: citing work and journal (cw, cj, cy), cited item and journal (w, j, y), reported by OpenAlex alone (one). */
 export const relationsSql = (edges, citing, cited) => `
 SELECT e.citing AS cw, a.j AS cj, a.y AS cy, e.cited AS w, b.j, b.y, b.doi AND e.src = 1 AS one, b.doi
-FROM ${edges} e JOIN ${citing} a ON a.w = e.citing JOIN ${cited} b ON b.w = e.cited WHERE NOT e.rec`
+FROM ${edges} e JOIN ${citing} a ON a.w = e.citing JOIN ${cited} b ON b.w = e.cited WHERE NOT e.rec AND ${countsSql({ citingBack: 'false', citedBack: 'b.retracted', backOn: 'b.back_on', citedOn: 'a.d' })}`
 
 /** What a journal receives by year and age of the item, from itself and from others, for items of any age. */
 export const agesSql = relations => `

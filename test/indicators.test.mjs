@@ -16,17 +16,18 @@ test('the windows are those of the brief, and PNCI leaves out the year that cann
   assert.deepEqual(WINDOWS.pnci(Y), { items: [2021, 2024], citing: [2021, 2025] })
 })
 
-test('PCI and PCS worked by hand: windows, self-citations, retraction, duplicates and types', () => {
+test('PCI and PCS worked by hand: windows, self-citations, retraction, notices, duplicates and types', () => {
   const works = [
     work(2023, { 2024: { nj: 5, self: 1 }, 2025: { nj: 4, self: 1 } }),
     work(2024, { 2025: { nj: 2, self: 0 }, 2026: { nj: 9, self: 0 } }),
-    work(2024, { 2025: { nj: 7, self: 7 } }, { retracted: true }), // stays an item, its citations do not count
+    work(2024, { 2025: { nj: 1, self: 0 } }, { retracted: true }), // stays an item with what the register lets count
+    work(2024, { 2025: { nj: 50, self: 0 } }, { type: 'notice' }),
     work(2024, { 2025: { nj: 50, self: 0 } }, { duplicate: true }),
     work(2024, { 2025: { nj: 50, self: 0 } }, { type: 'editorial' }),
     work(2024, {}, { type: 'data-paper', nameable: false }),
   ]
-  assert.deepEqual(meanCitations(works, WINDOWS.pci(Y)), { items: 4, citations: 6, self: 1, value: 1.5, value_ns: 1.25 })
-  assert.equal(meanCitations(works, WINDOWS.pcs(Y)).citations, 11)
+  assert.deepEqual(meanCitations(works, WINDOWS.pci(Y)), { items: 4, citations: 7, self: 1, value: 1.75, value_ns: 1.5 })
+  assert.equal(meanCitations(works, WINDOWS.pcs(Y)).citations, 12)
   assert.equal(meanCitations([], WINDOWS.pcs(Y)).value, null)
 })
 
@@ -67,7 +68,7 @@ test('an interval stays above 0, holds the mean and is not given for one item', 
 test('the SQL gives what the reference gives, on random works with every special case', async () => {
   let seed = 3
   const rnd = n => { seed = (seed * 48271) % 2147483647; return seed % n }
-  const types = ['article', 'article', 'article', 'review', 'data-paper', 'editorial', 'conference-paper']
+  const types = ['article', 'article', 'article', 'review', 'data-paper', 'editorial', 'conference-paper', 'notice']
   // DOI, registries in OpenAlex, answer of doi.org, and whether a zero is observed when Crossref and "other" pass.
   const KINDS = [['10.1/a', 1, null, true], ['10.2/b', 0, 'mEDRA', true], ['10.3/c', 0, 'Crossref', true], ['10.4/d', 2, null, false], ['10.5/e', 0, 'none', false], ['10.6/f', 0, null, false], [null, 0, null, false]]
   const works = Array.from({ length: 6000 }, (_, i) => {
@@ -79,7 +80,7 @@ test('the SQL gives what the reference gives, on random works with every special
   const db = await openDuck(), q = v => (v === null ? 'NULL' : typeof v === 'string' ? `'${v}'` : v)
   const table = (name, columns, rows) => db.run(`CREATE TEMP TABLE ${name} AS SELECT * FROM (VALUES ${rows.map(r => `(${r.map(q).join(', ')})`).join(', ')}) t(${columns})`)
   await table('jw', 'w, j, y, ty, doi, reg, identity, retracted, duplicate', works.map(w => [w.w, w.j, w.y, w.type, w.kind[0], w.kind[1], w.kind[0] ? 'doi' : 'unresolved', w.retracted, w.duplicate]))
-  await table('wc', 'w, cy, n, nj, nj_self, n_openalex_only', works.flatMap(w => Object.entries(w.cites).map(([y, c]) => [w.w, y, c.n, c.nj, c.self, 0].map(Number))))
+  await table('wc', 'w, cy, n, nj, nj_self, n_openalex_only, nj_after_back', works.flatMap(w => Object.entries(w.cites).map(([y, c]) => [w.w, y, c.n, c.nj, c.self, 0, 0].map(Number))))
   await table('sub', 'w, cats, weights', works.filter(w => w.subjects.length).map(w => [w.w, w.subjects.map(s => s[0]), w.subjects.map(s => s[1])]).map(([w, c, x]) => [w, { toString: () => `[${c.map(q)}]` }, { toString: () => `[${x}]::FLOAT[]` }]))
   await table('reg', 'doi, agency', KINDS.filter(k => k[2]).map(k => [k[0], k[2]]))
   await db.run(`CREATE TEMP TABLE items AS ${itemsSql('jw', 'wc', [2020, Y], [2021, 2026], { registration: 'reg', classes: ['crossref', 'other'] })}`)

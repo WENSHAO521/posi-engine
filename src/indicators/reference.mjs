@@ -10,8 +10,8 @@ const within = (y, [a, b]) => y >= a && y <= b
 export const isItem = w => ITEM_TYPES.includes(w.type) && !w.duplicate
 const sumCites = (w, [a, b], key) => Object.entries(w.cites ?? {}).reduce((s, [y, c]) => s + (within(Number(y), [a, b]) ? c[key] ?? 0 : 0), 0)
 
-/** Citations to a retracted work are not counted; the work stays in the denominator (PJR-SPEC.md § 7). */
-export const citationsOf = (w, citing, key = 'nj') => (w.retracted ? 0 : sumCites(w, citing, key))
+/** `cites` holds what PJR-SPEC.md § 7 lets count (src/updates/policy.mjs); a retracted work stays in the denominator. */
+export const citationsOf = (w, citing, key = 'nj') => sumCites(w, citing, key)
 
 /** PCI, PCI-5 and PCS: citations in the window over all eligible items of the window. */
 export function meanCitations(works, { items, citing }) {

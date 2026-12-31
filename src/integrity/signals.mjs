@@ -13,7 +13,7 @@ import {
   MIN_PRIOR_PCI_FOR_SPIKE_CHECK, SELF_CITATION_RATE_THRESHOLD, SPIKE_MULTIPLE_THRESHOLD,
 } from '../citation-integrity.mjs'
 
-export const INTEGRITY_VERSION = 'CITATION-INTEGRITY-1.0-shadow.1'
+export const INTEGRITY_VERSION = 'CITATION-INTEGRITY-1.0-shadow.2'
 
 /** Candidate limits. */
 export const LIMITS = Object.freeze({

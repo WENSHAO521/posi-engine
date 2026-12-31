@@ -95,26 +95,26 @@ test('the SQL counts what it should: windows, retraction, duplicates, records, t
       [14, 1, 2024, 'article', true, false, true, 0], [15, 1, 2021, 'article', true, false, false, 0], [16, 1, 2024, 'editorial', false, false, false, 0],
       // citing works: 21 and 22 of journal 2, 23 retracted, 17 of journal 1 itself
       [21, 2, 2025, 'article', true, false, false, 9], [22, 2, 2025, 'review', true, false, false, 0], [23, 2, 2025, 'article', true, true, false, 5], [17, 1, 2025, 'article', true, false, false, 0],
-      [24, 2, 2025, 'article', true, false, false, 0], [25, 2, 2025, 'article', true, false, false, 0], [18, 1, 1990, 'editorial', false, false, false, 0],
-    ].map(([w, j, y, ty, eligible, retracted, duplicate, refs]) => `(${w}, ${j}, ${y}, '${ty}', ${eligible}, ${retracted}, ${duplicate}, ${refs}, '10.1/${w}')`)
-    await db.run(`CREATE TABLE works AS SELECT * FROM (VALUES ${works.join(', ')}) t(w, j, y, ty, eligible, retracted, duplicate, refs, doi)`)
+      [24, 2, 2025, 'article', true, false, false, 0], [26, 2, 2025, 'article', true, false, false, 1], [25, 2, 2025, 'article', true, false, false, 0], [18, 1, 1990, 'editorial', false, false, false, 0],
+    ].map(([w, j, y, ty, eligible, retracted, duplicate, refs]) => `(${w}, ${j}, ${y}, '${ty}', ${eligible}, ${retracted}, ${duplicate}, ${refs}, '10.1/${w}', DATE '${y}-${w === 26 ? '02' : '07'}-01', ${retracted && w === 13 ? "DATE '2025-03-01'" : 'NULL::DATE'})`)
+    await db.run(`CREATE TABLE works AS SELECT * FROM (VALUES ${works.join(', ')}) t(w, j, y, ty, eligible, retracted, duplicate, refs, doi, d, back_on)`)
     // citing, cited, sources, record
-    await db.run(`CREATE TABLE edges AS SELECT * FROM (VALUES (21, 11, 1, false), (21, 12, 3, false), (22, 11, 3, false), (23, 11, 3, false), (17, 11, 3, false), (21, 13, 3, false), (21, 14, 3, false), (21, 15, 3, false), (21, 16, 3, false), (22, 12, 3, true), (25, 18, 2, false)) t(citing, cited, src, rec)`)
+    await db.run(`CREATE TABLE edges AS SELECT * FROM (VALUES (21, 11, 1, false), (21, 12, 3, false), (22, 11, 3, false), (23, 11, 3, false), (17, 11, 3, false), (21, 13, 3, false), (21, 14, 3, false), (21, 15, 3, false), (21, 16, 3, false), (22, 12, 3, true), (25, 18, 2, false), (26, 13, 3, false)) t(citing, cited, src, rec)`)
     await db.run(`CREATE TABLE rel AS ${relationsSql('edges', `(${citingSql('works', [2021, 2025])})`, `(${citedSql('works', 0, 1)})`)}`)
-    assert.equal((await db.one('SELECT count(*) AS n FROM rel')).n, 5)
+    assert.equal((await db.one('SELECT count(*) AS n FROM rel')).n, 6) // 26 cited item 13 before it was taken back, 21 afterwards
     await db.run(`CREATE TABLE pairs AS ${pairsSql('rel')}`)
-    assert.deepEqual(await db.rows('SELECT j, t, cj, n, works, most, one FROM pairs ORDER BY cj'), [{ j: 1, t: 2025, cj: 1, n: 1, works: 1, most: 1, one: 0 }, { j: 1, t: 2025, cj: 2, n: 3, works: 2, most: 2, one: 1 }])
+    assert.deepEqual(await db.rows('SELECT j, t, cj, n, works, most, one FROM pairs ORDER BY cj'), [{ j: 1, t: 2025, cj: 1, n: 1, works: 1, most: 1, one: 0 }, { j: 1, t: 2025, cj: 2, n: 4, works: 3, most: 2, one: 1 }])
     await db.run(`CREATE TABLE top AS ${topItemsSql('rel')}`)
     await db.run(`CREATE TABLE output AS ${outputSql('works', `(${otherReferencesSql('edges', 'works', [2021, 2025])})`, [2021, 2025])}`)
     await db.run(`CREATE TABLE received AS ${receivedSql('pairs', 'top', 'output')}`)
     // Item 14 is a duplicate and 16 an editorial; the retracted item stays in the denominator.
-    assert.deepEqual(await db.one('SELECT items, works, with_references, c, own, top_item, squares FROM received WHERE j = 1 AND t = 2025'), { items: 3, works: 1, with_references: 1, c: 4, own: 1, top_item: 3, squares: 10 })
+    assert.deepEqual(await db.one('SELECT items, works, with_references, c, own, top_item, squares FROM received WHERE j = 1 AND t = 2025'), { items: 3, works: 1, with_references: 1, c: 5, own: 1, top_item: 3, squares: 11 })
     // 21 has references by OpenAlex, 22 by the graph alone, 25 there too but only to an old item, 24 none; 23 is retracted.
-    assert.deepEqual(await db.one('SELECT works, with_references FROM received WHERE j = 2 AND t = 2025'), { works: 4, with_references: 3 })
+    assert.deepEqual(await db.one('SELECT works, with_references FROM received WHERE j = 2 AND t = 2025'), { works: 5, with_references: 4 })
     await db.run(`CREATE TABLE journals AS SELECT * FROM (VALUES (1, 'A'), (2, 'A')) t(j, cat)`)
     const s = await db.rows(sourcesSql('pairs', 'received', 'journals', { share: 0.05, least: 3 }))
-    assert.deepEqual(s.map(r => [r.j, r.cj, r.n, r.back, r.prior, r.expected]), [[1, 2, 3, 0, 0, null]]) // nobody else in the category is cited
-    assert.deepEqual(await db.rows(focusSql('rel', '(SELECT 1 AS j, 2025 AS t, 2 AS cj)')), [{ j: 1, t: 2025, cj: 2, two: 3, four: 4 }])
-    assert.deepEqual(await db.rows(`SELECT * FROM (${agesSql('rel')}) ORDER BY age`), [{ j: 1, cy: 2025, age: 1, own: 0, others: 1 }, { j: 1, cy: 2025, age: 2, own: 1, others: 2 }, { j: 1, cy: 2025, age: 4, own: 0, others: 1 }])
+    assert.deepEqual(s.map(r => [r.j, r.cj, r.n, r.back, r.prior, r.expected]), [[1, 2, 4, 0, 0, null]]) // nobody else in the category is cited
+    assert.deepEqual(await db.rows(focusSql('rel', '(SELECT 1 AS j, 2025 AS t, 2 AS cj)')), [{ j: 1, t: 2025, cj: 2, two: 4, four: 5 }])
+    assert.deepEqual(await db.rows(`SELECT * FROM (${agesSql('rel')}) ORDER BY age`), [{ j: 1, cy: 2025, age: 1, own: 0, others: 2 }, { j: 1, cy: 2025, age: 2, own: 1, others: 2 }, { j: 1, cy: 2025, age: 4, own: 0, others: 1 }])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

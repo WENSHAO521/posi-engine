@@ -123,7 +123,7 @@ await section('groups', async () => {
 
 await section('counting_rules', async () => {
   const w = WINDOWS.pcs(year), base = `JOIN ids USING (corpus_id) JOIN subj s USING (corpus_id)`
-  await db.run(`CREATE TEMP TABLE confw AS SELECT k.j, count(*)::INTEGER AS items, coalesce(sum(CASE WHEN k.retracted THEN 0 ELSE c.t END), 0)::BIGINT AS citations FROM '${graph}/journal-works-*.parquet' k LEFT JOIN (SELECT w, sum(nj) AS t FROM '${graph}/work-citations-*.parquet' WHERE cy <= ${year} GROUP BY w) c USING (w)
+  await db.run(`CREATE TEMP TABLE confw AS SELECT k.j, count(*)::INTEGER AS items, coalesce(sum(c.t), 0)::BIGINT AS citations FROM '${graph}/journal-works-*.parquet' k LEFT JOIN (SELECT w, sum(nj) AS t FROM '${graph}/work-citations-*.parquet' WHERE cy <= ${year} GROUP BY w) c USING (w)
     WHERE k.ty = 'conference-paper' AND k.y BETWEEN ${w.items[0]} AND ${w.items[1]} GROUP BY k.j`)
   const pcsRows = `(${meanCitationsSql(ITEMS, w, first)})`
   return {

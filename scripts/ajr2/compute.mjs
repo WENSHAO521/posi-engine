@@ -6,7 +6,7 @@
  *   node scripts/ajr2/compute.mjs --posi-data <dir> --graph <dir> --indicators <indicators.jsonl.gz> --subjects <journal-subjects.jsonl.gz>
  *     --pqf2 <results.jsonl[.gz]> [--pqf2 ...] --out <dir> [--as-of 2026-09-30] [--previous <stages.jsonl.gz of the check a year before>]
  *
- * --graph holds journal-works, journal-sources and journal-quality of scripts/graph/. --as-of is the last day of a month the graph covers;
+ * --graph is the output of scripts/updates/apply-to-graph.mjs, the one --indicators was made from. --as-of is the last day of a month the graph covers;
  * it dates the publications, while the sites keep the day they were read.
  * --out gets journals.jsonl.gz (one line per corpus journal: history, stage, citation percentile), ratings.jsonl.gz
  * (one per journal with a PQF 2.0 record) and summary.json.

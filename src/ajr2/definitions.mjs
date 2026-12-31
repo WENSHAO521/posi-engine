@@ -2,9 +2,9 @@
  * AJR 2.0, shadow: definitions (posi-data AJR-2.0-SPEC.md). The ratings in force stay in ajr-early-stage.mjs,
  * ajr-mature.mjs and lifecycle.mjs, and nothing published reads this folder.
  */
-export const AJR_E2_VERSION = 'AJR-E-2.0-shadow.1'
-export const AJR_M2_VERSION = 'AJR-M-2.0-shadow.1'
-export const LIFECYCLE2_VERSION = 'LIFECYCLE-2.0-shadow.1'
+export const AJR_E2_VERSION = 'AJR-E-2.0-shadow.2'
+export const AJR_M2_VERSION = 'AJR-M-2.0-shadow.2'
+export const LIFECYCLE2_VERSION = 'LIFECYCLE-2.0-shadow.2'
 
 /**
  * Statements read on the journal's site: PQF 2.0 criteria. `e` and `m` are the points the same item has in AJR-E-1.2
