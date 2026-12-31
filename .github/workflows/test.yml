@@ -41,6 +41,7 @@ jobs:
             rankings
             scripts
             screening
+            taxonomy
             registry
             audits/data-quality/issn-integrity
 
