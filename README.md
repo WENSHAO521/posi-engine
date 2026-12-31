@@ -167,7 +167,7 @@ Systems' stock text, which is not a journal's own statement.
 | Data sources | `sources/capabilities.json` (what each source offers and what its terms allow), `sources/registry.mjs` (refuses a use the terms do not allow), `sources/client.mjs` (pacing, retries, circuit breaker, cache, provenance), `sources/adapters.mjs`, `observation.mjs` (why a value is missing; a failed request is never a zero) |
 | Work identity | `identity/work-identifiers.mjs` (POSI work ids; a DOI is one identifier among several), `identity/work-match.mjs` (matching without a DOI; the title alone never merges) |
 | Journal identity | `identity/journal-identity.mjs` (corpus entry to permanent id, successors of vanished keys, lineage) |
-| Subjects (shadow) | `subjects/classify.mjs` (journal and publication subjects from OpenAlex topic ids, level 3, weights, reviews, settling between editions), `subjects/openalex-topics.csv` (topic to PSC), `subjects/lcc.mjs` (DOAJ labels, for checking only). The published categories still come from `psc-classify.mjs` |
+| Subjects (shadow) | `subjects/classify.mjs` (journal and publication subjects from OpenAlex topic ids, level 3, weights, reviews, settling between editions), `subjects/openalex-topics.csv` (topic to PSC), `subjects/works-sql.mjs` (the publication rules as SQL, for whole snapshots), `subjects/lcc.mjs` (DOAJ labels, for checking only). The published categories still come from `psc-classify.mjs` |
 | Citation relations | `citations/edges.mjs` (one relation per pair of works, every source kept as evidence) |
 | Citation graph (experimental) | `graph/openalex-sql.mjs`, `graph/opencitations-sql.mjs` (reading the bulk data), `graph/union-sql.mjs` (GRAPH-0.1), `graph/inventory.mjs` (INVENTORY-0.1), `graph/quality.mjs` (QUALITY-0.1), `scripts/graph/`; run by `citation-graph.yml` |
 | Identity | `migration/` (normalize, dedupe, mint, supersession), `showjcr/` (bibliographic identity cross-check only) |
@@ -211,6 +211,9 @@ node scripts/identity/evaluate-work-match.mjs --works openalex-works.jsonl --out
 # Shadow subject classification, then its agreement with DOAJ's editors (journal list from https://doaj.org/csv)
 node scripts/subjects/classify-journals.mjs --corpus corpus.json.gz --sources raw/openalex-sources-raw.jsonl --out out/subjects
 node scripts/subjects/check-against-doaj.mjs --subjects out/subjects/journal-subjects.jsonl --corpus corpus.json.gz --doaj doaj.csv
+
+# Subjects of publications, and of journals by what they published since 2021, from a citation graph run
+node scripts/subjects/classify-works.mjs --graph graph/ --out out/subjects-works --subjects out/subjects/journal-subjects.jsonl
 
 # Validate a posi-data checkout against its schemas
 node scripts/validate-against-schema.mjs ../posi-data

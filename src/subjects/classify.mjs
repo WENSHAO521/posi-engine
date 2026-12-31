@@ -94,6 +94,9 @@ export function classifyWork(topics) {
   return { primary, discipline: disciplineOf(codes, primary), domain: level1(primary), categories }
 }
 
+const UNKNOWN = { method: SUBJECT_METHOD, works: null, status: 'unclassified', confidence: null, domain: null, primary: null, discipline: null,
+  share: null, lead: null, categories: [], mapped_share: null, evidence: [], reason: null }
+
 /**
  * Subject of a journal.
  * @param {{ topics: { id: string|number, count: number }[], works: number|null }} journal
@@ -102,27 +105,50 @@ export function classifyWork(topics) {
 export function classifyJournal({ topics, works }) {
   const { codes, evidence, mixed, unknown } = tally((topics ?? []).map(t => ({ id: t.id, weight: t.count })))
   const mapped = [...codes.values()].reduce((a, b) => a + b, 0), all = mapped + mixed + unknown
-  const base = { method: SUBJECT_METHOD, works: works ?? null, status: 'unclassified', confidence: null, domain: null, primary: null, discipline: null,
-    share: null, lead: null, categories: [], mapped_share: all ? round(mapped / all) : null, evidence: [], reason: null }
+  const base = { ...UNKNOWN, works: works ?? null, mapped_share: all ? round(mapped / all) : null }
   if (!all) return { ...base, reason: 'no_topics' }
   if (unknown / all > RULES.unknown) return { ...base, reason: 'topics_missing_from_crosswalk' }
   if (!mapped) return { ...base, reason: 'only_mixed_topics' }
 
-  const byCategory = new Map(), byDomain = new Map()
-  for (const [code, n] of codes) { add(byCategory, level2(code), n / mapped); add(byDomain, level1(code), n / mapped) }
-  const shares = ranked(byCategory), [primary, share] = shares[0], next = shares[1]?.[1] ?? 0
+  const byCategory = new Map()
+  for (const [code, n] of codes) add(byCategory, level2(code), n / mapped)
+  return decide({ ...base, evidence: ranked(evidence).slice(0, 5).map(([id, n]) => ({ topic: `T${id}`, psc: pscOfTopic(id), share: round(n / mapped) })) },
+    byCategory, primary => disciplineOf(codes, primary))
+}
+
+/**
+ * Subject of a journal from its publications, each of which counts once however many categories it has. Used to see
+ * what a journal has published lately; classifyJournal's counts cover all years.
+ * @param {{ categories: Record<string, number>, disciplines: Record<string, number>, classified: number }} journal
+ *   sums of publication weights by category, publications by discipline, and publications with a subject
+ */
+export function classifyJournalFromWorks({ categories, disciplines, classified }) {
+  const total = Object.values(categories).reduce((a, b) => a + b, 0)
+  if (!total) return { ...UNKNOWN, works: classified, reason: 'no_topics' }
+  return decide({ ...UNKNOWN, works: classified }, new Map(Object.entries(categories).map(([c, n]) => [c, n / total])), primary => {
+    // Publications of the primary category without a discipline are listed under the category code itself.
+    const inside = Object.entries(disciplines).filter(([c]) => level2(c) === primary), n = inside.reduce((a, [, v]) => a + v, 0)
+    return ranked(new Map(inside)).find(([c, v]) => c.length === 8 && v / n >= RULES.discipline)?.[0] ?? null
+  })
+}
+
+/** Status, confidence and categories from shares by category that add up to 1. */
+function decide(base, byCategory, disciplineIn) {
+  // Shares are rounded far below any threshold, so that one of exactly 60% passes in whatever order it was summed.
+  const exact = map => new Map([...map].map(([k, v]) => [k, Math.round(v * 1e9) / 1e9])), sums = new Map()
+  for (const [category, s] of byCategory) add(sums, level1(category), s)
+  const byDomain = exact(sums), shares = ranked(exact(byCategory)), [primary, share] = shares[0], next = shares[1]?.[1] ?? 0
   const lead = next ? round(share / next) : null
-  const found = { ...base, share: round(share), lead,
-    evidence: ranked(evidence).slice(0, 5).map(([id, n]) => ({ topic: `T${id}`, psc: pscOfTopic(id), share: round(n / mapped) })) }
+  const found = { ...base, share: round(share), lead }
 
   if (share < RULES.single) {
     const [domain, d] = ranked(byDomain)[0], general = d >= RULES.domain
     return { ...found, status: general ? 'domain_general' : 'multidisciplinary', domain: general ? domain : null,
       categories: shares.slice(0, RULES.maxCategories).map(([category, s]) => ({ category, share: round(s), weight: null })), reason: 'no_single_category' }
   }
-  const meets = r => share >= r.share && (lead == null || lead >= r.lead) && (works ?? 0) >= r.works
+  const meets = r => share >= r.share && (lead == null || lead >= r.lead) && (base.works ?? 0) >= r.works
   const confidence = meets(RULES.high) ? 'high' : meets(RULES.medium) ? 'medium' : 'low'
-  return { ...found, status: 'classified', confidence, domain: level1(primary), primary, discipline: disciplineOf(codes, primary), categories: fractions(shares) }
+  return { ...found, status: 'classified', confidence, domain: level1(primary), primary, discipline: disciplineIn(primary), categories: fractions(shares) }
 }
 
 /**

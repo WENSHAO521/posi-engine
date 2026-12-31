@@ -66,6 +66,13 @@ test('a journal without a single category is general in its domain or multidisci
   assert.deepEqual([all.status, all.domain, all.primary], ['multidisciplinary', null, null])
 })
 
+test('a share exactly on a threshold passes, whatever the order of summing', () => {
+  const thirds = { [LAW]: 1, [topicIn('P5.02.01')]: 1, [topicIn('P5.03')]: 1, [HISTORY]: 1, [MATHS]: 1 }
+  for (const ids of [Object.keys(thirds), Object.keys(thirds).reverse()]) {
+    assert.equal(classifyJournal({ works: 500, topics: ids.map(id => ({ id, count: 7 })) }).status, 'domain_general')
+  }
+})
+
 test('missing data is reported as missing, with the reason', () => {
   assert.deepEqual([journal({}).status, journal({}).reason], ['unclassified', 'no_topics'])
   assert.equal(journal({ [mixedTopic]: 40 }).reason, 'only_mixed_topics')
