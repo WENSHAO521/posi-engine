@@ -129,6 +129,10 @@ does not answer never counts against a journal: it gets no score that month.
 | Integrity and diagnostics | `citation-integrity.mjs`, `diagnostics.mjs` (MQS / IRS / CVI), `international-reach.mjs`: descriptive, never blended into a score |
 | Data acquisition | `works-fetch.mjs`, `works-resolver.mjs`, `evidence-*.mjs`, `output-history.mjs`, `crossref-document-type.mjs`, `openalex-document-type.mjs` |
 | Global index | `global-index.mjs`, `sharding.mjs`, `scripts/global/` |
+| Data sources | `sources/capabilities.json` (what each source offers and what its terms allow), `sources/registry.mjs` (refuses a use the terms do not allow), `sources/client.mjs` (pacing, retries, circuit breaker, cache, provenance), `sources/adapters.mjs`, `observation.mjs` (why a value is missing; a failed request is never a zero) |
+| Work identity | `identity/work-identifiers.mjs` (POSI work ids; a DOI is one identifier among several), `identity/work-match.mjs` (matching without a DOI; the title alone never merges) |
+| Journal identity | `identity/journal-identity.mjs` (corpus entry to permanent id, successors of vanished keys, lineage) |
+| Citation relations | `citations/edges.mjs` (one relation per pair of works, every source kept as evidence), `citations/openalex-extract.mjs` |
 | Identity | `migration/` (normalize, dedupe, mint, supersession), `showjcr/` (bibliographic identity cross-check only) |
 | Releases | `release.mjs` (PJR manifests) |
 
@@ -156,6 +160,15 @@ node scripts/rate-mature.mjs --corpus ../posi-data/corpus/global-benchmark.json 
   --citation-ranking ../posi-data/rankings/citation/citation-ranking-2026.json.gz \
   --pci ../posi-data/audits/pjr-seed-corpus/pjr-seed-corpus-global993-2026/pci \
   --out-corpus work/global-benchmark.rated.json --out-report work/rate-mature-report
+
+# One shard of the citation relations in the OpenAlex snapshot (streamed, nothing kept but the result)
+node scripts/citations/extract-openalex-shard.mjs --shard 1/1000 --from-year 2021 --until-year 2026 --out out/edges
+
+# Permanent ids of a corpus, and successors of keys gone since an earlier one (a report; writes no id)
+node scripts/identity/resolve-corpus-identities.mjs --corpus corpus.json.gz --previous earlier.json.gz --posi-data ../posi-data --out out/ids
+
+# Accuracy of work matching on labelled pairs from live sources
+node scripts/identity/evaluate-work-match.mjs --works openalex-works.jsonl --out out/match
 
 # Validate a posi-data checkout against its schemas
 node scripts/validate-against-schema.mjs ../posi-data
