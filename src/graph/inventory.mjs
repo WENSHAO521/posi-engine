@@ -5,7 +5,7 @@ export function fromCrossrefJournalYears(j) {
 }
 
 /**
- * OpenAlex journal sources -> journals of the corpus. The journal number is the source number of its corpus entry, so
+ * OpenAlex sources -> journals of the corpus. The journal number is the source number of its corpus entry, so
  * several sources of one journal share it.
  * @param {{ s: number, title: string, issn_l: string|null, issns: string[] }[]} sources
  * @param {{ posi_id: string, openalex_source_id: string|null, issns: string[] }[]} corpus
@@ -28,7 +28,7 @@ export function linkSources(sources, corpus) {
     }
     summary[rule]++
     if (entry && !number.has(entry)) number.set(entry, entry.openalex_source_id ? Number(entry.openalex_source_id.slice(1)) : x.s)
-    return { s: x.s, j: entry ? number.get(entry) : x.s, corpus_id: entry?.posi_id ?? null, title: x.title, issn_l: x.issn_l, rule }
+    return { s: x.s, j: entry ? number.get(entry) : x.s, corpus_id: entry?.posi_id ?? null, title: x.title, issn_l: x.issn_l, type: x.type ?? null, rule }
   })
   return { rows, summary }
 }

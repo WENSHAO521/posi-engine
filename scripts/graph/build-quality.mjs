@@ -11,6 +11,7 @@
  *   journal-quality.jsonl.gz one line per corpus journal: states and coverage, each with numerator and denominator
  *   quality.json             totals, and coverage by language, by country of the journal and by kind of DOI
  */
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -22,10 +23,13 @@ const graph = arg('graph'), out = arg('out'), from = Number(arg('from-year', 202
 if (!graph || !out || !arg('sources') || !arg('corpus')) { console.error('Usage: --graph <dir> --sources <parquet> --corpus <json.gz> --out <dir>'); process.exit(1) }
 mkdirSync(out, { recursive: true })
 const db = await openDuck({ tmp: join(out, 'spill'), memory: arg('memory', '12GB'), threads: arg('threads') })
-const counts = join(out, 'work-counts.parquet')
-if (!existsSync(counts)) {
+// Counts are only used again for the same graph and the same years.
+const counts = join(out, 'work-counts.parquet'), stamp = `${counts}.of.json`
+const made = JSON.stringify({ quality: QUALITY_VERSION, graph: createHash('sha256').update(readFileSync(join(graph, 'graph.json'))).digest('hex'), from, until })
+if (!existsSync(counts) || !existsSync(stamp) || readFileSync(stamp, 'utf-8') !== made) {
   const jw = `(SELECT * FROM '${graph}/journal-works-*.parquet' WHERE y BETWEEN ${from} AND ${until})`
   await db.parquet(`SELECT * EXCLUDE (s, d, xpac), ${workStateSql} AS state FROM (${worksWithCitationsSql(jw, `'${graph}/work-citations-*.parquet'`, until)}) ORDER BY j, y, w`, counts)
+  writeFileSync(stamp, made)
 }
 await db.parquet(distributionSql(`'${counts}'`, from, until), join(out, 'distribution.parquet'))
 

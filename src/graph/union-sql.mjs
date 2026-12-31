@@ -21,7 +21,7 @@ export const eligibleSql = (a = '') => `(${a}ty IN (${ELIGIBLE_TYPES.map(t => `'
 export const RECORD_TYPES = Object.freeze(['dataset', 'software', 'supplementary-materials', 'paratext', 'peer-review', 'erratum', 'retraction', 'libguides', 'other'])
 /** What a citing work is judged by. `rec`: one of the types above; `countable`: an eligible work in a journal, not retracted. */
 export const citingWorksSql = (works, journalWorks, canon, from, until) => `
-SELECT k.w, k.ty IS NULL OR k.ty IN (${RECORD_TYPES.map(t => `'${t}'`).join(', ')}) OR k.paratext AS rec, j.j, coalesce(j.eligible AND NOT k.retracted, false) AS countable, k.retracted
+SELECT k.w, k.y, k.ty IS NULL OR k.ty IN (${RECORD_TYPES.map(t => `'${t}'`).join(', ')}) OR k.paratext AS rec, j.j, coalesce(j.eligible AND NOT k.retracted, false) AS countable, k.retracted
 FROM ${works} k LEFT JOIN (SELECT w, j, eligible FROM ${journalWorks} WHERE y BETWEEN ${from} AND ${until}) j ON j.w = k.w ANTI JOIN ${canon} c ON c.w = k.w
 WHERE k.y BETWEEN ${from} AND ${until}`
 
@@ -45,21 +45,22 @@ SELECT omid, arg_min(w, via * 1e12 + w) AS w, count(DISTINCT w) AS works FROM ke
 
 /** Relations of one source with every work under its kept number; a relation that became a loop is dropped. */
 export const canonEdgesSql = (edges, canon) => `
-SELECT coalesce(a.c, e.citing) AS citing, coalesce(b.c, e.cited) AS cited, e.y
+SELECT coalesce(a.c, e.citing) AS citing, coalesce(b.c, e.cited) AS cited
 FROM ${edges} e LEFT JOIN ${canon} a ON a.w = e.citing LEFT JOIN ${canon} b ON b.w = e.cited
 WHERE coalesce(a.c, e.citing) <> coalesce(b.c, e.cited)`
 
 /**
- * One bucket of the union. `y` is the citing work's year in OpenAlex, whichever source reports the relation; `rec` marks
- * a relation that starts from a record, not from scholarship.
+ * One bucket of the union. `y` is the year of the citing work's kept record, whichever source or record reports the
+ * relation; a relation whose kept record lies outside the years of `citing` is left out. `rec` marks a relation that
+ * starts from a record, not from scholarship.
  */
 export const unionSql = (openalex, opencitations, citing) => `
-SELECT u.*, coalesce(g.rec, true) AS rec, g.j AS cj, coalesce(g.countable, false) AS countable, coalesce(g.retracted, false) AS retracted FROM (
-  SELECT cited, citing, max(y) AS y, bit_or(src)::UTINYINT AS src FROM (
-    SELECT cited, citing, y, ${EDGE_SOURCES.openalex_snapshot} AS src FROM ${openalex}
-    UNION ALL SELECT cited, citing, y, ${EDGE_SOURCES.opencitations} AS src FROM ${opencitations}
+SELECT u.cited, u.citing, g.y, u.src, g.rec, g.j AS cj, g.countable, g.retracted FROM (
+  SELECT cited, citing, bit_or(src)::UTINYINT AS src FROM (
+    SELECT cited, citing, ${EDGE_SOURCES.openalex_snapshot} AS src FROM ${openalex}
+    UNION ALL SELECT cited, citing, ${EDGE_SOURCES.opencitations} AS src FROM ${opencitations}
   ) GROUP BY cited, citing
-) u LEFT JOIN ${citing} g ON g.w = u.citing`
+) u JOIN ${citing} g ON g.w = u.citing`
 
 /**
  * Citations of each work published in a journal, by citing year. `n` counts citing works of every scholarly type, in

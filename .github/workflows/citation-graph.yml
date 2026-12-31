@@ -38,7 +38,28 @@ env:
   UNTIL_YEAR: ${{ inputs.until_year }}
 
 jobs:
+  # Which sources are journals has to be known before the works are read.
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '22', cache: npm }
+      - run: npm ci
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=$(gh release list --limit 60 --json tagName -q '.[].tagName' | grep '^journals-' | head -1)
+          gh release download "$TAG" -p global-corpus.json.gz
+          node scripts/graph/build-journal-sources.mjs --corpus global-corpus.json.gz --out s
+          mv global-corpus.json.gz s/
+      - uses: actions/upload-artifact@v6
+        with: { name: journal-sources, path: s/, retention-days: 3, compression-level: 0 }
+
   openalex:
+    needs: sources
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -49,7 +70,9 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: '22', cache: npm }
       - run: npm ci
-      - run: node scripts/graph/extract-openalex.mjs --out x --from-year "$FROM_YEAR" --until-year "$UNTIL_YEAR" --shard ${{ matrix.shard }}/8 --memory 10GB
+      - uses: actions/download-artifact@v7
+        with: { name: journal-sources, path: s }
+      - run: node scripts/graph/extract-openalex.mjs --out x --sources s/journal-sources.parquet --from-year "$FROM_YEAR" --until-year "$UNTIL_YEAR" --shard ${{ matrix.shard }}/8 --memory 10GB
       - uses: actions/upload-artifact@v6
         with:
           name: openalex-${{ matrix.shard }}
@@ -106,7 +129,7 @@ jobs:
         with: { name: opencitations-meta, path: 'x/*.*', retention-days: 3, compression-level: 0 }
 
   build:
-    needs: [openalex, opencitations, works-of-opencitations]
+    needs: [sources, openalex, opencitations, works-of-opencitations]
     runs-on: ubuntu-latest
     timeout-minutes: 350
     permissions:
@@ -126,13 +149,13 @@ jobs:
         with: { pattern: 'openalex-*', path: oa, merge-multiple: true }
       - uses: actions/download-artifact@v7
         with: { pattern: 'opencitations-*', path: oc, merge-multiple: true }
+      - uses: actions/download-artifact@v7
+        with: { name: journal-sources, path: g }
       - name: Build
         run: |
           set -euo pipefail
-          TAG=$(gh release list --limit 60 --json tagName -q '.[].tagName' | grep '^journals-' | head -1)
-          gh release download "$TAG" -p global-corpus.json.gz
+          mv g/global-corpus.json.gz .
           node scripts/graph/harvest-crossref-years.mjs --out crossref-years.jsonl
-          node scripts/graph/build-journal-sources.mjs --corpus global-corpus.json.gz --out g
           node scripts/graph/build-graph.mjs --openalex oa --opencitations oc --sources g/journal-sources.parquet --out g --from-year "$FROM_YEAR" --until-year "$UNTIL_YEAR" --memory 12GB --discard-inputs
           node scripts/graph/build-quality.mjs --graph g --sources g/journal-sources.parquet --corpus global-corpus.json.gz --crossref-years crossref-years.jsonl --out g --from-year "$FROM_YEAR" --until-year "$((UNTIL_YEAR - 1))" --memory 12GB
       - name: Release

@@ -44,9 +44,12 @@ SELECT j, count(*) FILTER (eligible) AS eligible,
   coalesce(sum(nj) FILTER (eligible), 0)::BIGINT AS journal_citations, coalesce(sum(nj_self) FILTER (eligible), 0)::BIGINT AS journal_self_citations
 FROM ${works} WHERE y BETWEEN ${from} AND ${until} GROUP BY j`
 
-/** How many works share each count of citations: what PNCI and its confidence intervals are computed from. */
+/**
+ * How many works share each count of citations: what PNCI and its confidence intervals are computed from. The state is
+ * kept, because a count of 0 is a measured zero only where the state is OBSERVED_ZERO.
+ */
 export const distributionSql = (works, from, until) => `
-SELECT j, y, ty, subfield, n, nj, count(*)::UINTEGER AS works FROM ${works}
+SELECT j, y, ty, subfield, state, n, nj, count(*)::UINTEGER AS works FROM ${works}
 WHERE eligible AND NOT duplicate AND y BETWEEN ${from} AND ${until} GROUP BY ALL ORDER BY ALL`
 
 /** Candidate bands of the brief, still to be tested against real use. They label coverage and decide nothing. */
