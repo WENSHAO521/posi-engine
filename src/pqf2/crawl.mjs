@@ -27,7 +27,7 @@ export function siteOf(host) {
   return p.slice(secondLevel ? -3 : -2).join('.')
 }
 
-const PAGE_NAME = /^(index|home|main|default|about|issue|issues|current|archive|archives|information|announcement|editorialteam)(\.\w{3,5})?$|^[a-z]{2}([_-][a-z]{2,4})?$/
+const PAGE_NAME = /^(index|home|main|default|about|issue|issues|current|archive|archives|information|announcement|editorialteam)(\.\w{3,5})?$|^(en|es|pt|fr|it|ca|de|pl|ru|uk|ua|tr|id|ms|fa|ar|zh|cn|ja|jp|ko|kr|nl|cs|cz|sk|hu|ro|sv|no|da|fi|el|gr|lt|lv|et|hr|sr|sl|bg|vi|th|he|ka|kk)([_-][a-z]{2,4})?$/
 const pathOf = url => new URL(url).pathname.toLowerCase().split('/').filter(Boolean)
 /** Path segments of the journal's own section: its address without a language or page name at the end. */
 const rootOf = url => { const p = pathOf(url); while (p.length && PAGE_NAME.test(p[p.length - 1]) && p[p.length - 2] !== 'index.php') p.pop(); return p }
@@ -45,8 +45,9 @@ export function inJournalSection(url, homeUrl, siblings = []) {
   if (/(^|\.)jstage\.jst\.go\.jp$/.test(hostOf(homeUrl))) { const code = pathOf(homeUrl)[1]; return !!code && pathOf(url)[1] === code }
   const link = pathOf(url), home = rootOf(homeUrl)
   const within = base => base.length > 0 && base.every((s, i) => link[i] === s)
+  // First: a neighbour's section may lie inside what is taken for this journal's own.
+  for (const s of siblings) { const base = rootOf(s); if (within(base) && base.length >= home.length && base.join('/') !== home.join('/')) return false }
   if (within(home)) return true
-  for (const s of siblings) { const base = rootOf(s); if (within(base) && base.length >= home.length) return false }
   const php = home.indexOf('index.php')
   if (php >= 0 && link[php] === 'index.php') return link[php + 1] === undefined || link[php + 1] === 'index' || link[php + 1] === home[php + 1]
   // /journal/aimed and /journal/other: same parent, another journal.
@@ -85,21 +86,52 @@ export function linkCriteria({ url, text }, homeSlug = '') {
   return own ? TERM_CRITERIA.filter(id => matchTerm(id, own)) : []
 }
 
-export async function fetchPage(url, { fetchImpl = fetch, timeoutMs = 15000 } = {}) {
+/** The body, or null once it passes the limit; the rest is not downloaded. */
+async function readCapped(res, limit) {
+  if (!res.body) return new Uint8Array(await res.arrayBuffer())
+  const chunks = []
+  let size = 0
+  for await (const chunk of res.body) {
+    size += chunk.byteLength
+    if (size > limit) return null
+    chunks.push(chunk)
+  }
+  return new Uint8Array(Buffer.concat(chunks))
+}
+
+const MAX_REDIRECTS = 8
+
+/**
+ * Reads one page. Redirects are followed one at a time: `refuse(target)` is asked
+ * before each request and returns a fetch_status to stop with, or null. An
+ * address inside a private network is always refused.
+ */
+export async function fetchPage(url, { fetchImpl = fetch, timeoutMs = 15000, refuse = async () => null } = {}) {
   const retrieved_at = new Date().toISOString()
   try {
-    const res = await fetchImpl(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5' }, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) })
-    const final_url = res.url || url
+    const signal = AbortSignal.timeout(timeoutMs)
+    let res, final_url = url
+    for (let hop = 0; ; hop++) {
+      res = await fetchImpl(final_url, { headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5' }, redirect: 'manual', signal })
+      const location = [301, 302, 303, 307, 308].includes(res.status) ? res.headers?.get?.('location') : null
+      if (!location) break
+      await res.body?.cancel?.()
+      const target = new URL(location, final_url)
+      target.hash = ''
+      const stop = hop >= MAX_REDIRECTS ? 'http_error' : !/^https?:$/.test(target.protocol) || !isPublicHost(target.hostname) ? 'other_site' : await refuse(target.href)
+      if (stop) return { url, final_url: target.href, fetch_status: stop, http_status: res.status, html: null, retrieved_at }
+      final_url = target.href
+    }
     let fetch_status = classifyHttpStatus(res.status)
     // 401 is a refusal, and 503 is how several bot checks answer; neither says the page is missing.
     if (res.status === 401) fetch_status = 'forbidden'
     if (fetch_status !== 'ok') { await res.body?.cancel?.(); return { url, final_url, fetch_status, http_status: res.status, html: null, retrieved_at } }
     const type = res.headers?.get?.('content-type') ?? ''
     if (type && !/html|text\/plain|xml/i.test(type)) { await res.body?.cancel?.(); return { url, final_url, fetch_status: 'parse_error', http_status: res.status, document: true, html: null, retrieved_at } }
-    const bytes = new Uint8Array(await res.arrayBuffer())
+    const bytes = await readCapped(res, MAX_BODY_BYTES)
+    if (!bytes) return { url, final_url, fetch_status: 'parse_error', http_status: res.status, html: null, retrieved_at }
     // An office file or PDF served under the wrong type.
     if (/^(PK\x03\x04|%PDF|\xd0\xcf\x11\xe0)/.test(Buffer.from(bytes.subarray(0, 4)).toString('latin1'))) return { url, final_url, fetch_status: 'parse_error', http_status: res.status, document: true, html: null, retrieved_at }
-    if (bytes.length > MAX_BODY_BYTES) return { url, final_url, fetch_status: 'parse_error', http_status: res.status, html: null, retrieved_at }
     const html = decodeBody(bytes, type)
     if (isChallengePage(html)) return { url, final_url, fetch_status: 'forbidden', http_status: res.status, html: null, retrieved_at }
     return { url, final_url, fetch_status: 'ok', http_status: res.status, html, retrieved_at }
@@ -121,6 +153,7 @@ export async function crawlJournal(journal, { fetchImpl = fetch, wait = ms => ne
   if (!/^https?:$/.test(start.protocol) || !isPublicHost(start.hostname)) return { home: null, pages: [], unread: [] }
 
   const robots = new Map()
+  let homeUrl = null
   const allowed = async url => {
     const u = new URL(url)
     if (!robots.has(u.origin)) {
@@ -131,8 +164,10 @@ export async function crawlJournal(journal, { fetchImpl = fetch, wait = ms => ne
   }
   const read = async (url, criteria = []) => {
     if (!(await allowed(url))) return { url, final_url: url, fetch_status: 'robots_blocked', http_status: null, criteria, retrieved_at: new Date().toISOString() }
-    let page = await fetchPage(url, { fetchImpl })
-    if (TRANSIENT.has(page.fetch_status)) { await wait(2000); page = await fetchPage(url, { fetchImpl }) }
+    // Once the home page is known, a redirect out of the journal's section is not its own page.
+    const refuse = async to => (homeUrl && !inJournalSection(to, homeUrl, siblings) ? 'other_site' : (await allowed(to)) ? null : 'robots_blocked')
+    let page = await fetchPage(url, { fetchImpl, refuse })
+    if (TRANSIENT.has(page.fetch_status)) { await wait(2000); page = await fetchPage(url, { fetchImpl, refuse }) }
     const { html, ...rest } = page
     return { ...rest, criteria, parsed: html ? parsePage(html, page.final_url) : null, html }
   }
@@ -149,6 +184,7 @@ export async function crawlJournal(journal, { fetchImpl = fetch, wait = ms => ne
   const unread = []
   if (home.fetch_status !== 'ok') return { home, pages, unread }
 
+  homeUrl = home.final_url
   const site = siteOf(new URL(home.final_url).hostname)
   const key = url => url.replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase()
   const homeSlug = slug(home.final_url)
@@ -206,6 +242,7 @@ export async function crawlJournal(journal, { fetchImpl = fetch, wait = ms => ne
     await wait(delayMs)
     const page = await read(link.url, link.criteria)
     page.guessed = !!link.guessed
+    page.hub = !!link.hub
     pages.push(page)
     done.add(key(page.final_url))
     if (page.document) unread.push({ url: link.url, criteria: link.criteria, kind: 'document' })

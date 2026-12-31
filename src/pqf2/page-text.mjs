@@ -38,7 +38,7 @@ export function textWeight(text) {
 }
 
 /**
- * @returns {{ lang: string|null, title: string, viewport: boolean, blocks: { text: string, norm: string, heading: boolean, link: boolean, weight: number }[], links: { url: string, text: string }[] }}
+ * @returns {{ lang: string|null, title: string, viewport: boolean, blocks: { text: string, norm: string, heading: boolean, level: number, link: boolean, weight: number }[], links: { url: string, text: string }[] }}
  *   `link` marks a block that is only (or mostly) link text, such as a menu entry.
  */
 export function parsePage(html, baseUrl) {
@@ -51,12 +51,12 @@ export function parsePage(html, baseUrl) {
   const blocks = []
   const links = []
   let title = ''
-  let buf = '', linkLen = 0, heading = false, anchor = null, nav = 0
+  let buf = '', linkLen = 0, level = 0, anchor = null, nav = 0
   const flush = () => {
     const text = decodeEntities(buf).replace(/\s+/g, ' ').trim()
     if (text) {
       const link = nav > 0 || linkLen >= text.length * 0.6
-      blocks.push({ text, norm: normalizeText(text), heading, link, weight: textWeight(text) })
+      blocks.push({ text, norm: normalizeText(text), heading: level > 0, level, link, weight: textWeight(text) })
     }
     buf = ''; linkLen = 0
   }
@@ -73,7 +73,7 @@ export function parsePage(html, baseUrl) {
     if (BLOCK.has(tag)) {
       if (tag === 'title' && closing && !title) { title = decodeEntities(buf).replace(/\s+/g, ' ').trim(); buf = ''; linkLen = 0; continue }
       flush()
-      if (/^h[1-6]$/.test(tag)) heading = !closing
+      if (/^h[1-6]$/.test(tag)) level = closing ? 0 : Number(tag[1])
       if (tag === 'nav') nav = Math.max(0, nav + (closing ? -1 : 1))
     } else if (tag === 'a') {
       if (closing) {

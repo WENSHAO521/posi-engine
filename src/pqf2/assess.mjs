@@ -67,7 +67,8 @@ export function findStatement(id, blocks, { headingOnly = false, sentences = tru
     let weight = 0
     const parts = []
     for (let j = i + 1; j < blocks.length && j <= i + 12; j++) {
-      if (blocks[j].heading && parts.length) break
+      // A heading of the same or a higher level starts another section, even when this one is empty.
+      if (blocks[j].heading && (parts.length || (blocks[j].level <= (b.level || 6) && blocks[j].norm !== b.norm))) break
       if (blocks[j].link && id !== 'PQF2-PA-1') { if (parts.length === 0 && j > i + 3) break; continue }
       weight += blocks[j].weight
       parts.push(blocks[j].text)
@@ -78,7 +79,7 @@ export function findStatement(id, blocks, { headingOnly = false, sentences = tru
 }
 
 const isRead = p => p.fetch_status === 'ok' && p.parsed
-const PENDING_BY_FETCH = { forbidden: 'site_refused', rate_limited: 'site_refused', robots_blocked: 'robots_txt', timeout: 'site_unreachable', network_error: 'site_unreachable', server_error: 'site_unreachable', http_error: 'site_unreachable', not_found: 'address_not_found', parse_error: 'page_not_readable' }
+const PENDING_BY_FETCH = { forbidden: 'site_refused', rate_limited: 'site_refused', robots_blocked: 'robots_txt', timeout: 'site_unreachable', network_error: 'site_unreachable', server_error: 'site_unreachable', http_error: 'site_unreachable', not_found: 'address_not_found', parse_error: 'page_not_readable', other_site: 'on_another_site' }
 
 /**
  * @param {{ posi_id?: string, title?: string, publisher?: string|null, language?: string|null }} journal
@@ -186,6 +187,9 @@ export function assessJournal(journal, crawl, date) {
     // Nothing found: is that an answer?
     const failed = pages.find(p => !p.guessed && p.criteria?.includes(c.id) && !isRead(p) && p.fetch_status !== 'not_found')
     if (failed) return record(c, 'pending_verification', { reason: failed.document ? 'document_to_read' : PENDING_BY_FETCH[failed.fetch_status] ?? 'page_not_readable', source_url: failed.url })
+    // A page that usually gathers several policies ("Policies") may hold this one.
+    const hub = pages.find(p => p.hub && !p.article && !isRead(p) && p.fetch_status !== 'not_found')
+    if (hub) return record(c, 'pending_verification', { reason: hub.document ? 'document_to_read' : PENDING_BY_FETCH[hub.fetch_status] ?? 'page_not_readable', source_url: hub.url })
     const other = unread.find(u => u.criteria.includes(c.id))
     if (other) return record(c, 'pending_verification', { reason: { document: 'document_to_read', other_site: 'on_another_site', page_limit: 'page_limit' }[other.kind], source_url: other.url })
     if (unsupported.length) return record(c, 'pending_verification', { reason: 'language_not_covered' })

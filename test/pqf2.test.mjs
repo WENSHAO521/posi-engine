@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { CRITERIA, ASSESSMENT_STATUSES, PQF2_VERSION } from '../src/pqf2/criteria.mjs'
 import { TERM_CRITERIA, SUPPORTED_LANGUAGES, termLanguages, matchTerm, normalizeText, languageCodes, isHubText } from '../src/pqf2/terms.mjs'
 import { parsePage } from '../src/pqf2/page-text.mjs'
-import { crawlJournal, inJournalSection, isPublicHost } from '../src/pqf2/crawl.mjs'
+import { crawlJournal, fetchPage, inJournalSection, isPublicHost } from '../src/pqf2/crawl.mjs'
 import { assessJournal, findStatement } from '../src/pqf2/assess.mjs'
 import { applyReviews, expireEvidence, pqf2Outcome, reviewProblems } from '../src/pqf2/status.mjs'
 import { compareRuns, spearman, EVERY_MUST } from '../src/pqf2/compare.mjs'
@@ -31,8 +31,8 @@ const site = (pages, asked = []) => async url => {
   const v = pages[u.pathname]
   if (v instanceof Error) throw v
   const status = typeof v === 'number' ? v : v === undefined ? 404 : 200
+  if (typeof v === 'object') return new Response(null, { status: 302, headers: v })
   const res = new Response(status === 200 ? v : 'x', { status, headers: { 'content-type': 'text/html; charset=utf-8' } })
-  Object.defineProperty(res, 'url', { value: url })
   return res
 }
 const run = async (pages, journal = {}, opts = {}) => {
@@ -169,6 +169,44 @@ test('a page cannot send the reader into a private network', async () => {
   const asked = []
   await run({ ...FULL, '/': FULL['/'].replace('"/ethics"', '"http://169.254.169.254/ethics"') }, {}, { asked })
   assert.equal(asked.some(u => u.includes('169.254')), false)
+})
+
+test('a redirect is checked before it is followed', async () => {
+  const asked = []
+  const r = await run({ ...FULL, '/ethics': { location: 'http://127.0.0.1/ethics' } }, {}, { asked })
+  assert.equal(asked.some(u => u.includes('127.0.0.1')), false)
+  assert.equal(r.by['PE-1'].status, 'pending_verification')
+  assert.equal(r.by['PE-1'].reason, 'on_another_site')
+  const moved = await run({ ...FULL, '/ethics': { location: '/policy' }, '/policy': FULL['/ethics'] })
+  assert.equal(moved.by['PE-1'].status, 'verified')
+  assert.match(moved.by['PE-1'].source_url, /\/policy$/)
+  assert.equal((await run({ ...FULL, '/': { location: '/' } })).readable, false, 'a redirect loop ends')
+})
+
+test('an oversized page is dropped while it is being read', async () => {
+  let sent = 0
+  const body = new ReadableStream({ pull(c) { sent++; c.enqueue(new Uint8Array(1_000_000)) } })
+  const page = await fetchPage(HOME, { fetchImpl: async () => new Response(body, { headers: { 'content-type': 'text/html' } }) })
+  assert.equal(page.fetch_status, 'parse_error')
+  assert.ok(sent < 20)
+})
+
+test('an empty section does not borrow the text of the next one', () => {
+  const at = html => findStatement('PQF2-PE-1', parsePage(page('x', html), HOME).blocks)
+  assert.equal(at(`<h2>Publication ethics</h2><h2>Contact</h2><p>${filler}</p>`), null)
+  assert.equal(at(`<h2>Publication ethics</h2><h3>Duties of editors</h3><p>${filler}</p>`).basis, 'section')
+})
+
+test('a policy page that failed leaves open what it may have held', async () => {
+  const r = await run({ ...without('/ethics'), '/': FULL['/'].replace('<a href="/ethics">Publication ethics</a>', '<a href="/policies">Policies</a>'), '/policies': 500 })
+  assert.equal(r.by['PE-1'].status, 'pending_verification')
+})
+
+test('a two-letter journal code is not taken for a language', () => {
+  const others = ['https://p.org/journals/other']
+  assert.equal(inJournalSection('https://p.org/journals/other/fees', 'https://p.org/journals/ab', others), false)
+  assert.equal(inJournalSection('https://p.org/journals/other/fees', 'https://p.org/journals/ar', others), false, 'even when the code is also a language')
+  assert.equal(inJournalSection('https://p.org/journals/ab/fees', 'https://p.org/journals/ab', others), true)
 })
 
 test('who publishes the journal does not change its result', async () => {

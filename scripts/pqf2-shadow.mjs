@@ -22,7 +22,7 @@ import { isWithdrawn } from '../src/withdrawn.mjs'
 import { PQF2_VERSION } from '../src/pqf2/criteria.mjs'
 import { crawlJournal } from '../src/pqf2/crawl.mjs'
 import { assessJournal } from '../src/pqf2/assess.mjs'
-import { applyReviews, pqf2Counts, pqf2Outcome } from '../src/pqf2/status.mjs'
+import { applyReviews, expireEvidence, pqf2Counts, pqf2Outcome } from '../src/pqf2/status.mjs'
 
 const lines = path => readFileSync(path, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
 const load = f => (f.endsWith('.json') ? JSON.parse(readFileSync(f, 'utf8')) : lines(f))
@@ -60,7 +60,7 @@ const worker = async () => {
   for (let g; (g = groups.shift());) for (const j of g) {
     const crawl = await crawlJournal(j, { siblings: siblingsOf(j) })
     const a = assessJournal(j, crawl, values.today)
-    const criteria = applyReviews(a.criteria, reviews.filter(r => r.posi_id === j.posi_id))
+    const criteria = expireEvidence(applyReviews(a.criteria, reviews.filter(r => r.posi_id === j.posi_id)), values.today)
     const outcome = pqf2Outcome(criteria)
     tally[outcome.status] = (tally[outcome.status] ?? 0) + 1
     appendFileSync(values.out, JSON.stringify({
