@@ -9,7 +9,7 @@ test('the registry is complete and consistent', () => {
 })
 
 test('terms are enforced: disabled, planned, pending and totals-only sources are refused', () => {
-  for (const [id, use] of [['jstage', 'lookup'], ['kci', 'edges'], ['openaire', 'lookup'], ['jalc', 'bulk'], ['opencitations', 'redistribute'], ['europe_pmc', 'store'], ['crossref', 'edges'], ['openalex_api', 'bulk']]) {
+  for (const [id, use] of [['jstage', 'lookup'], ['kci', 'edges'], ['openaire', 'lookup'], ['jalc', 'bulk'], ['europe_pmc', 'store'], ['crossref', 'edges'], ['openalex_api', 'bulk']]) {
     assert.equal(checkUse(id, use).allowed, false, `${id} ${use}`)
     assert.throws(() => assertUse(id, use), /refused/)
   }

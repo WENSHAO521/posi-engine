@@ -1,0 +1,135 @@
+name: Citation graph (experimental)
+
+# Publication inventory, citation graph and data quality from the whole OpenAlex snapshot and the OpenCitations dumps
+# (posi-data/CITATION-GRAPH-0.1-SPEC.md). Run by hand: no published metric reads the result yet. It writes one
+# prerelease of this repository, citation-graph-<snapshot date>, and touches nothing else.
+#
+# The extracts are split over runners; one runner then unites them, which needs most of its disk.
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_year:
+        description: 'First publication year of citing works'
+        default: '2021'
+      until_year:
+        description: 'Last publication year of citing works'
+        default: '2026'
+      index_article:
+        description: 'Figshare article of the OpenCitations Index CSV dump'
+        default: '24356626'
+      meta_url:
+        description: 'OpenCitations Meta CSV archive (7z) on Zenodo'
+        default: 'https://zenodo.org/api/records/20965426/files/output_csv_2026_06.7z/content'
+      meta_md5:
+        description: 'MD5 of that archive'
+        default: 'e3554936c5a870a7e13b32365b6411ee'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: citation-graph
+  cancel-in-progress: false
+
+env:
+  FROM_YEAR: ${{ inputs.from_year }}
+  UNTIL_YEAR: ${{ inputs.until_year }}
+
+jobs:
+  openalex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '22', cache: npm }
+      - run: npm ci
+      - run: node scripts/graph/extract-openalex.mjs --out x --from-year "$FROM_YEAR" --until-year "$UNTIL_YEAR" --shard ${{ matrix.shard }}/8 --memory 10GB
+      - uses: actions/upload-artifact@v6
+        with: { name: 'openalex-${{ matrix.shard }}', path: 'x/*.*', retention-days: 3, compression-level: 0 }
+
+  opencitations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      max-parallel: 4
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      INDEX_ARTICLE: ${{ inputs.index_article }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '22', cache: npm }
+      - run: npm ci
+      # Dates differ between the sources by a year at times; OpenAlex's year decides when the two are united.
+      - run: node scripts/graph/extract-opencitations.mjs --out x --from-year "$((FROM_YEAR - 1))" --article "$INDEX_ARTICLE" --shard ${{ matrix.shard }}/8 --memory 10GB
+      - uses: actions/upload-artifact@v6
+        with: { name: 'opencitations-${{ matrix.shard }}', path: 'x/*.*', retention-days: 3, compression-level: 0 }
+
+  works-of-opencitations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      META_URL: ${{ inputs.meta_url }}
+      META_MD5: ${{ inputs.meta_md5 }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '22', cache: npm }
+      - run: npm ci
+      - name: Download the Meta archive
+        run: |
+          set -euo pipefail
+          # Resumed by hand: curl's own --retry starts the file again.
+          for i in $(seq 1 60); do
+            curl -sSLf -C - -o meta.7z "$META_URL" && break
+            sleep 60
+          done
+          echo "$META_MD5  meta.7z" | md5sum -c
+      - run: node scripts/graph/extract-opencitations-meta.mjs --archive meta.7z --out x --memory 10GB
+      - uses: actions/upload-artifact@v6
+        with: { name: opencitations-meta, path: 'x/*.*', retention-days: 3, compression-level: 0 }
+
+  build:
+    needs: [openalex, opencitations, works-of-opencitations]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: write   # one prerelease on this repository
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '22', cache: npm }
+      - run: npm ci
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/download-artifact@v7
+        with: { pattern: 'openalex-*', path: oa, merge-multiple: true }
+      - uses: actions/download-artifact@v7
+        with: { pattern: 'opencitations-*', path: oc, merge-multiple: true }
+      - name: Build
+        run: |
+          set -euo pipefail
+          TAG=$(gh release list --limit 60 --json tagName -q '.[].tagName' | grep '^journals-' | head -1)
+          gh release download "$TAG" -p global-corpus.json.gz
+          node scripts/graph/harvest-crossref-years.mjs --out crossref-years.jsonl
+          node scripts/graph/build-journal-sources.mjs --corpus global-corpus.json.gz --out g
+          node scripts/graph/build-graph.mjs --openalex oa --opencitations oc --sources g/journal-sources.parquet --out g --from-year "$FROM_YEAR" --until-year "$UNTIL_YEAR" --memory 12GB
+          node scripts/graph/build-quality.mjs --graph g --sources g/journal-sources.parquet --corpus global-corpus.json.gz --crossref-years crossref-years.jsonl --out g --from-year "$FROM_YEAR" --until-year "$((UNTIL_YEAR - 1))" --memory 12GB
+      - name: Release
+        run: |
+          set -euo pipefail
+          TAG="citation-graph-$(node -p "JSON.parse(require('fs').readFileSync('g/graph.json')).sources.openalex_snapshot.date")"
+          (cd g && sha256sum *.parquet *.json *.gz > SHA256SUMS)
+          gh release create "$TAG" --prerelease --title "Citation graph $TAG (experimental)" \
+            --notes "Experimental output of GRAPH-0.1, posi-engine $(git rev-parse HEAD). No published POSI metric uses it. Sources: OpenAlex snapshot (CC0), OpenCitations Index and Meta (CC0)." \
+            g/*.parquet g/*.json g/*.gz g/SHA256SUMS
