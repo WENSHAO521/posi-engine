@@ -157,7 +157,7 @@ await section('registration_agency', async () => {
     if (c.length) for (const r of l) if (f(r).doi_kind === 'other agency') d.push(r.percentile - c.reduce((s, x) => s + x.percentile, 0) / c.length)
   }
   const every = p => [0, 1, 2, 3, 4].map(k => `${p}${summary.metric_year - k}`).join(' + ')
-  const items = await db.rows(`SELECT CASE WHEN crossref THEN 'Crossref' ELSE 'other agency' END AS agency, count(*) AS items, round(avg((${every('a')} > 0)::INT), 3) AS cited, round(sum(${every('o')}) / sum(${every('a')}), 3) AS known_from_openalex_alone
+  const items = await db.rows(`SELECT CASE WHEN doi_class = 'crossref' THEN 'Crossref' ELSE 'other agency' END AS agency, count(*) AS items, round(avg((${every('a')} > 0)::INT), 3) AS cited, round(sum(${every('o')}) / sum(${every('a')}), 3) AS known_from_openalex_alone
     FROM '${run}/items.parquet' WHERE doi AND y BETWEEN ${summary.metric_year - 4} AND ${summary.metric_year - 1} GROUP BY 1 ORDER BY 1`)
   return { without_citations: Object.fromEntries(['Crossref', 'other agency'].map(k => [k, { journals: of(k).length, share: share(of(k), r => r.value === 0) }])), items,
     against_crossref_journals_of_same_country_language_category_and_size: { journals: d.length, median_difference: r3(quantile(d, 0.5)), mean_difference: r3(d.reduce((a, b) => a + b, 0) / d.length) } }

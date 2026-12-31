@@ -171,7 +171,7 @@ Systems' stock text, which is not a journal's own statement.
 | Subjects (shadow) | `subjects/classify.mjs` (journal and publication subjects from OpenAlex topic ids, level 3, weights, reviews, settling between editions), `subjects/openalex-topics.csv` (topic to PSC), `subjects/works-sql.mjs` (the publication rules as SQL, for whole snapshots), `subjects/lcc.mjs` (DOAJ labels, for checking only). The published categories still come from `psc-classify.mjs` |
 | Citation relations | `citations/edges.mjs` (one relation per pair of works, every source kept as evidence) |
 | Citation graph (experimental) | `graph/openalex-sql.mjs`, `graph/opencitations-sql.mjs` (reading the bulk data), `graph/union-sql.mjs` (GRAPH-0.1), `graph/inventory.mjs` (INVENTORY-0.1), `graph/quality.mjs` (QUALITY-0.1), `scripts/graph/`; run by `citation-graph.yml` |
-| Citation indicators (shadow) | `indicators/definitions.mjs` (versions, windows, limits, reliability), `indicators/indicators-sql.mjs` (PCI, PCS and PNCI over the citation graph), `indicators/reference.mjs` (the same rules in plain code, for the tests), `scripts/indicators/`. The published values still come from `pci.mjs`, `pcs.mjs` and `pnci.mjs` |
+| Citation indicators (shadow) | `indicators/definitions.mjs` (versions, windows, limits, reliability), `indicators/indicators-sql.mjs` (PCI, PCS and PNCI over the citation graph), `indicators/observability.mjs` (for which kinds of DOI no citation means zero), `indicators/reference.mjs` (the same rules in plain code, for the tests), `scripts/indicators/`. The published values still come from `pci.mjs`, `pcs.mjs` and `pnci.mjs` |
 | Work updates (experimental) | `updates/kinds.mjs` (kinds, version), `updates/parse.mjs` (Crossref, Retraction Watch, PubMed), `updates/register.mjs` (one record per work, dates, status), `updates/policy.mjs` (PJR-SPEC § 7: which citations stop counting), `scripts/updates/`. No indicator reads the register yet |
 | Global benchmark (shadow) | `benchmark/eligibility.mjs` (who is in the comparison population and every reason for leaving it), `benchmark/describe.mjs` (descriptions used to look for bias, read by no rule), `benchmark/snapshot.mjs` (totals, checks and changes between snapshots), `scripts/benchmark/`. The published ranking keeps the cohort rule of `evaluation.mjs` |
 | Citation Ranking 2.0 (shadow) | `ranking2/rank.mjs` (ranks over a benchmark snapshot, categories that cannot be ranked, positions of journals without a certain subject), `ranking2/resample.mjs` (how far a rank depends on which publications are in the window), `ranking2/compare.mjs` (movement between two rankings), `scripts/ranking2/`. The published ranking still comes from `citation-ranking.mjs` |
@@ -220,8 +220,11 @@ node scripts/subjects/classify-journals.mjs --corpus corpus.json.gz --sources ra
 node scripts/subjects/check-against-doaj.mjs --subjects out/subjects/journal-subjects.jsonl --corpus corpus.json.gz --doaj doaj.csv
 
 # Shadow PCI, PCS and PNCI from a citation graph run and the subjects of its publications; then the comparison with the published values
-node scripts/indicators/compute.mjs --graph g --subjects out/subjects --out ind --year 2025
-node scripts/indicators/validate.mjs --run ind --graph g --subjects out/subjects --data ../posi-data --out validation.json
+# First which DOIs exist (doi.org, about an hour) and how well citations of each kind of DOI are found (Semantic Scholar, about 40 minutes)
+node scripts/graph/check-doi-registration.mjs --graph g --out doi-registration.jsonl
+node scripts/indicators/measure-recall.mjs --graph g --registration doi-registration.jsonl --out recall --items 8000
+node scripts/indicators/compute.mjs --graph g --subjects out/subjects --registration doi-registration.jsonl --recall recall/recall.json --out ind --year 2025
+node scripts/indicators/validate.mjs --run ind --graph g --subjects out/subjects --registration doi-registration.jsonl --data ../posi-data --out validation.json
 
 # Global benchmark snapshot from an indicator run, its checks, and what other rules would do
 node scripts/identity/resolve-corpus-identities.mjs --corpus global-corpus.json.gz --posi-data ../posi-data --out ids
@@ -232,6 +235,9 @@ node scripts/benchmark/validate.mjs --snapshot benchmarks/GB-2025-shadow.1 --run
 # Shadow Citation Ranking 2.0 over a benchmark snapshot, then its stability and what separates it from the published edition
 node scripts/ranking2/build.mjs --snapshot benchmarks/GB-2025-shadow.1 --run ind --graph g --subjects out/subjects --out rank
 node scripts/ranking2/validate.mjs --ranking rank --snapshot benchmarks/GB-2025-shadow.1 --run ind --graph g --subjects out/subjects --data ../posi-data --out validation.json
+
+# What a new indicator run changed in it, by kind of DOI
+node scripts/ranking2/compare-runs.mjs --before rank-old --before-snapshot benchmarks/GB-2025-shadow.1 --after rank --after-snapshot benchmarks/GB-2025-shadow.2 --run ind --graph g --recall recall/recall.json --out comparison.json
 
 # Shadow AJR 2.0: the stage of every corpus journal, and ratings of the journals with a PQF 2.0 record; then the checks
 node scripts/ajr2/compute.mjs --posi-data ../posi-data --graph g --indicators ind/indicators.jsonl.gz --subjects out/subjects-works/journal-subjects.jsonl.gz --pqf2 pqf2-results.jsonl --out ajr2

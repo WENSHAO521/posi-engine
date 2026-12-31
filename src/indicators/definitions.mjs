@@ -4,9 +4,9 @@
  */
 import { ELIGIBLE_TYPES } from '../graph/union-sql.mjs'
 
-export const PCI_SHADOW_VERSION = 'PCI-2.0-shadow.1'
-export const PCS_SHADOW_VERSION = 'PCS-2.0-shadow.1'
-export const PNCI_SHADOW_VERSION = 'PNCI-2.0-shadow.1'
+export const PCI_SHADOW_VERSION = 'PCI-2.0-shadow.2'
+export const PCS_SHADOW_VERSION = 'PCS-2.0-shadow.2'
+export const PNCI_SHADOW_VERSION = 'PNCI-2.0-shadow.2'
 
 /**
  * PJR-SPEC.md § 5 counts data articles. OpenAlex had no type for data and software papers when ELIGIBLE_TYPES was
@@ -36,7 +36,7 @@ export const LIMITS = Object.freeze({ standardItems: 20, minimumItems: 10, stand
 /**
  * How far a value can be relied on. Says nothing about the journal. "Verified" is never given here: it needs a person.
  * @param {{ items: number, observable: number, unresolved: number, normalized?: number, other_papers?: number, doi_citations?: number, doi_citations_openalex_only?: number }} r
- *   `other_papers`: papers of OTHER_PAPER_TYPES in the window; `doi_citations`: citations to items with a DOI
+ *   `other_papers`: papers of OTHER_PAPER_TYPES in the window; `doi_citations`: citations to items whose identifier both sources can match
  * @param {number|null} inventory - share of the DOIs Crossref counts that the inventory holds; null when not checked
  * @returns {{ status: 'STANDARD'|'PROVISIONAL'|'INSUFFICIENT_DATA'|'NOT_APPLICABLE', reasons: string[] }}
  */
