@@ -2,7 +2,7 @@
 /**
  * Compares a run of compute.mjs with the published values and with variants of itself. Totals only; names no journal.
  *
- *   node scripts/indicators/validate.mjs --run <out of compute.mjs> --graph <dir> --subjects <dir> --data <posi-data checkout> --out <validation.json> [--only <section,section>]
+ *   node scripts/indicators/validate.mjs --run <out of compute.mjs> --graph <dir> --subjects <dir> --registration <doi-registration.jsonl> --data <posi-data checkout> --out <validation.json> [--only <section,section>]
  *
  * --only runs some sections and keeps the others of an --out made from the same run.
  * --subjects also holds journal-subjects-*.jsonl.gz (classify-journals.mjs).
@@ -16,9 +16,11 @@ import { meanInterval, WINDOWS } from '../../src/indicators/definitions.mjs'
 import { groupsSql, itemsSql, meanCitationsSql, normalizedImpactSql, normalizedItemsSql, subjectItemsSql } from '../../src/indicators/indicators-sql.mjs'
 
 const run = arg('run'), graph = arg('graph'), subjects = arg('subjects'), data = arg('data')
-if (!run || !graph || !subjects || !data || !arg('out')) { console.error('Usage: --run <dir> --graph <dir> --subjects <dir> --data <posi-data> --out <json>'); process.exit(1) }
+if (!run || !graph || !subjects || !data || !arg('registration') || !arg('out')) { console.error('Usage: --run <dir> --graph <dir> --subjects <dir> --registration <jsonl> --data <posi-data> --out <json>'); process.exit(1) }
 const summary = JSON.parse(readFileSync(join(run, 'summary.json'), 'utf-8')), year = summary.metric_year, first = JSON.parse(readFileSync(join(graph, 'graph.json'), 'utf-8')).citing_years[0]
 const db = await openDuck({ tmp: join(run, 'spill'), memory: arg('memory', '10GB') }), ITEMS = `'${run}/items.parquet'`
+const classes = Object.entries(summary.observability.classes).filter(([, c]) => c.observable).map(([k]) => k)
+await db.run(`CREATE TEMP TABLE registration AS SELECT doi, any_value(agency) AS agency FROM read_json('${arg('registration')}', columns = {doi: 'VARCHAR', agency: 'VARCHAR'}) GROUP BY doi`)
 const gz = path => JSON.parse(gunzipSync(readFileSync(path)).toString('utf-8'))
 const r3 = v => (typeof v === 'number' ? Number(v.toPrecision(4)) : v), tidy = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, r3(v)]))
 const load = (name, columns, rows) => db.run(`CREATE OR REPLACE TEMP TABLE ${name} AS SELECT * FROM (SELECT unnest(from_json('${JSON.stringify(rows).replaceAll("'", "''")}', '[${JSON.stringify(columns)}]'), recursive := true))`)
@@ -143,7 +145,7 @@ await section('stability', async () => {
   const bands = `CASE WHEN m.items < 20 THEN '10-19' WHEN m.items < 50 THEN '20-49' WHEN m.items < 200 THEN '50-199' WHEN m.items < 1000 THEN '200-999' ELSE '1000+' END`
   await db.run(`CREATE TEMP TABLE one_out AS SELECT ids.corpus_id, m.normalized AS items, m.value, m.sd, (m.value * m.normalized - x.top) / (m.normalized - 1) AS without_top FROM (${normalizedImpactSql(`'${run}/normalized.parquet'`)}) m JOIN (SELECT j, max(v) AS top FROM '${run}/normalized.parquet' GROUP BY j) x USING (j) JOIN ids USING (j) JOIN new n USING (corpus_id) WHERE n.pnci_s IN ('STANDARD', 'PROVISIONAL') AND m.normalized > 9`)
   const byYear = async (k, y) => {
-    await db.parquet(itemsSql(`'${graph}/journal-works-*.parquet'`, `'${graph}/work-citations-*.parquet'`, WINDOWS[k](y).items, [first, y]), join(run, `earlier-${k}.parquet`))
+    await db.parquet(itemsSql(`'${graph}/journal-works-*.parquet'`, `'${graph}/work-citations-*.parquet'`, WINDOWS[k](y).items, [first, y], { registration: 'registration', classes }), join(run, `earlier-${k}.parquet`))
     return agreement(`SELECT p.citations / p.items AS a, m.citations / m.items AS b, s.cat FROM (${meanCitationsSql(`'${run}/earlier-${k}.parquet'`, WINDOWS[k](y), first)}) p JOIN (${meanCitationsSql(ITEMS, WINDOWS[k](year), first)}) m USING (j) JOIN ids USING (j) JOIN subj s USING (corpus_id) JOIN new n USING (corpus_id) WHERE p.items >= 20 AND s.conf = 'high' AND n.${k}_s = 'STANDARD'`)
   }
   return {

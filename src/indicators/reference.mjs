@@ -2,7 +2,7 @@
  * The indicators written out for one set of works in memory. The full run uses indicators-sql.mjs;
  * test/indicators.test.mjs holds the two to the same results.
  *
- * A work: { j, y, type, doi, retracted, duplicate, cites: { [year]: { nj, self } }, subjects: [[category, weight]] }
+ * A work: { j, y, type, nameable, retracted, duplicate, cites: { [year]: { nj, self } }, subjects: [[category, weight]] }
  */
 import { BASELINE_COVERAGE, ITEM_TYPES, MIN_GROUP_ITEMS } from './definitions.mjs'
 
@@ -24,7 +24,7 @@ export function meanCitations(works, { items, citing }) {
 export function comparisonGroups(works, { items, citing }) {
   const its = works.filter(w => isItem(w) && within(w.y, items)), journals = Map.groupBy(its, w => w.j), groups = new Map()
   for (const own of journals.values()) {
-    if (own.filter(w => w.doi || sumCites(w, [-Infinity, citing[1]], 'n') > 0).length / own.length < BASELINE_COVERAGE) continue
+    if (own.filter(w => w.nameable || sumCites(w, [-Infinity, citing[1]], 'n') > 0).length / own.length < BASELINE_COVERAGE) continue
     for (const w of own) for (const [category, weight] of w.subjects ?? []) for (const key of [`${category}|${w.y}|${w.type}`, `${category}|${w.y}`]) {
       const g = groups.get(key) ?? { items: 0, citations: 0 }
       g.items += weight; g.citations += weight * citationsOf(w, citing)
