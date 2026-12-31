@@ -30,6 +30,7 @@
  * the posi-data checkout — see run-pjr-seed-pipeline.mjs's
  * --metrics-rankings-output-dir for why that split exists.
  */
+import { snapshotFindings } from '../src/benchmark/snapshot.mjs'
 import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
 import { readFileSync, readdirSync, existsSync } from 'fs'
@@ -432,6 +433,17 @@ try {
   }
   console.log(`Checked ISSNs of ${records.length} journal records: ${open} under review${queue ? '' : ' (no review queue in this posi-data; not enforced)'}`)
 } catch (e) { errors++; console.log('INVALID ISSN integrity:', e.message) }
+
+// Benchmark snapshots: every file is the one its manifest describes.
+try {
+  const root = join(posiDataDir, 'benchmarks')
+  const dirs = existsSync(root) ? readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name) : []
+  for (const dir of dirs) {
+    const files = Object.fromEntries(readdirSync(join(root, dir)).filter(f => f.endsWith('.json')).map(f => [f, readFileSync(join(root, dir, f), 'utf-8')]))
+    for (const f of snapshotFindings(dir, files)) { errors++; console.log(`INVALID benchmark snapshot ${f}`) }
+  }
+  console.log(`Checked ${dirs.length} benchmark snapshots`)
+} catch (e) { errors++; console.log('INVALID benchmark snapshots:', e.message) }
 
 console.log(errors === 0 ? '\nALL VALID' : `\n${errors} INVALID RECORDS`)
 process.exit(errors === 0 ? 0 : 1)
