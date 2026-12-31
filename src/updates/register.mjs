@@ -31,10 +31,12 @@ export function chooseDate(evidence) {
 /**
  * Evidence of one work, put together into updates. A work is taken back once however many notices say so, unless it
  * was reinstated in between. Other updates are the same when their notices share an identifier; without a notice,
- * when kind and date are the same.
+ * when kind and date are the same. Evidence that a source no longer gives (last seen before `observedAt`) is kept but
+ * decides kind, date and sources only when nothing else is left.
  */
-export function updatesOf(events) {
-  const reinstated = events.filter(e => e.kind === 'reinstatement' && e.date).map(e => firstDay(e.date)).sort()
+export function updatesOf(events, observedAt) {
+  const reported = e => e.last_observed_at === observedAt
+  const reinstated = events.filter(e => e.kind === 'reinstatement' && e.date && reported(e)).map(e => firstDay(e.date)).sort()
   const groups = []
   for (const e of events) {
     const notices = workKeys(e.notice ?? {})
@@ -48,15 +50,17 @@ export function updatesOf(events) {
   }
   return groups.map(g => {
     const evidence = [...new Map(g.events.map(({ source, record, kind, date, date_precision, first_observed_at, last_observed_at }) => [`${source}|${record}|${kind}`, { source, record, kind, date, date_precision, first_observed_at, last_observed_at }])).values()]
-    const kind = g.round == null ? g.kind : TAKEN_BACK.find(k => evidence.some(e => e.kind === k))
-    return { kind, ...chooseDate(evidence), notices: [...g.notices].sort(), sources: [...new Set(evidence.map(e => e.source))].sort(), evidence }
+    const still = evidence.filter(reported), telling = still.length ? still : evidence
+    const kind = g.round == null ? g.kind : TAKEN_BACK.find(k => telling.some(e => e.kind === k))
+    return { kind, ...chooseDate(telling), notices: [...g.notices].sort(), sources: [...new Set(telling.map(e => e.source))].sort(), evidence, still_reported: still.length > 0 }
   }).sort((a, b) => text(a.date ?? '9999', b.date ?? '9999') || text(a.kind, b.kind) || text(a.notices[0] ?? '', b.notices[0] ?? ''))
 }
 
 /** What the updates still reported make of the work today. */
 export function statusOf(updates) {
   const live = updates.filter(u => u.still_reported !== false)
-  const back = live.filter(u => takenBack(u.kind)).at(-1)
+  // The last one with a date: a mark without a date cannot hide a retraction known to follow a reinstatement.
+  const backs = live.filter(u => takenBack(u.kind)), back = backs.filter(u => u.date).at(-1) ?? backs.at(-1)
   const restored = live.filter(u => u.kind === 'reinstatement').at(-1)
   // A reinstatement without a date cannot follow an undated retraction by guesswork; it is a statement that the work stands.
   if (back && !(restored && (!back.date || !restored.date || firstDay(restored.date) >= firstDay(back.date)))) {
@@ -107,11 +111,14 @@ export function buildRegister(events, { observedAt, previous = [] }) {
     add(registry.current(first), { ...e, first_observed_at: seen.get(k)?.first_observed_at ?? observedAt, last_observed_at: observedAt })
   }
   for (const [id, e] of before) if (!now.has(key(id, e))) add(registry.current(id), e)
+  // Works that turned out to be one keep the id of the edition before, the surviving entry's own first.
+  const earlier = new Map()
+  for (const [id, was] of kept) if (registry.current(id) === id || !earlier.has(registry.current(id))) earlier.set(registry.current(id), was)
   const records = []
   for (const [id, list] of byWork) {
-    const updates = updatesOf(list).map(u => ({ ...u, still_reported: u.evidence.some(e => e.last_observed_at === observedAt) }))
+    const updates = updatesOf(list, observedAt)
     records.push({
-      posi_work_id: kept.get(id) ?? id, ids: idsOf(registry.identifiers(id)), ...statusOf(updates), updates,
+      posi_work_id: earlier.get(id) ?? id, ids: idsOf(registry.identifiers(id)), ...statusOf(updates), updates,
       first_observed_at: updates.flatMap(u => u.evidence.map(e => e.first_observed_at)).sort()[0],
     })
   }

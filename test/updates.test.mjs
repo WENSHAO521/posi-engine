@@ -91,6 +91,31 @@ test('reinstatement ends a retraction; a later retraction stands again', () => {
   assert.deepEqual([r.status, r.taken_back_on, r.updates.length], ['retracted', '2025-06-01', 3])
 })
 
+test('a mark without a date does not hide a retraction that follows a reinstatement', () => {
+  const mark = titleMarkEvent({ DOI: '10.1000/a', title: ['RETRACTED: On A'] })
+  const back = retractionWatchEvent(watch({ RetractionNature: 'Reinstatement', 'Record ID': '2', RetractionDate: '1/1/2024 0:00', RetractionDOI: '10.1000/n2' }))
+  const again = retractionWatchEvent(watch({ 'Record ID': '3', RetractionDate: '1/1/2025 0:00', RetractionDOI: '10.1000/n3' }))
+  const r = one([mark, back, again])
+  assert.deepEqual([r.status, r.taken_back_on], ['retracted', '2025-01-01'])
+  assert.equal(one([mark, back]).status, 'published')
+})
+
+test('evidence a source took back is kept and no longer decides date or certainty', () => {
+  const cr = crossrefEvents({ DOI: '10.1000/n1', 'update-to': [upd('retraction', '10.1000/a', [2024, 6, 1])] })
+  const first = build([retractionWatchEvent(watch()), cr], { observedAt: '2026-01-01' }).records
+  assert.deepEqual([first[0].taken_back_on, first[0].certainty], ['2023-03-05', 'several_sources'])
+  const [r] = build([cr], { observedAt: '2026-02-01', previous: first }).records
+  assert.deepEqual([r.taken_back_on, r.certainty, r.updates[0].evidence.length], ['2024-06-01', 'one_source', 2])
+})
+
+test('a work keeps its id when a DOI seen on its own is later tied to its PMID', () => {
+  const first = build([retractionWatchEvent(watch({ OriginalPaperDOI: '' }))], { observedAt: '2026-01-01' }).records
+  const pm = pubmedEvents({ uid: '99', pubdate: '2023', references: [{ reftype: 'Retraction of', pmid: 11, refsource: 'doi: 10.1000/a' }] })
+  // Retraction Watch is read first and names the DOI only; PubMed then ties it to the PMID of the edition before.
+  const { records } = build([retractionWatchEvent(watch({ OriginalPaperPubMedID: '0' })), pm], { observedAt: '2026-02-01', previous: first })
+  assert.deepEqual(records.map(r => r.posi_work_id), [first[0].posi_work_id])
+})
+
 test('an expression of concern does not take a work back', () => {
   const r = one([retractionWatchEvent(watch({ RetractionNature: 'Expression of concern' }))])
   assert.deepEqual([r.status, r.taken_back_on], ['expression_of_concern', null])

@@ -52,6 +52,7 @@ const lines = readLines(join(arg('measure'), 'journal-differences.jsonl.gz')), b
 const recount = []
 for (const k of ['pci', 'pci_5yr', 'pcs']) {
   const l = lines.filter(x => x.indicator === k && x.items < 3000).sort((a, b) => Math.abs(b.added - b.removed) - Math.abs(a.added - a.removed))[0], w = WINDOWS[k](year)
+  if (!l) { recount.push({ indicator: k, corpus_id: null, same: null }); continue } // no journal of that size changed
   await db.run(`CREATE OR REPLACE TEMP TABLE it AS SELECT k.w, k.doi, k.retracted FROM '${graph}/journal-works-*.parquet' k WHERE k.j IN (SELECT j FROM '${graph}/journal-sources.parquet' WHERE corpus_id = '${l.corpus_id}') AND k.y BETWEEN ${w.items[0]} AND ${w.items[1]} AND NOT k.duplicate AND k.ty IN (${ITEM_TYPES.map(t => `'${t}'`).join(', ')})`)
   await db.run(`CREATE OR REPLACE TEMP TABLE ed AS SELECT it.doi AS cited, it.retracted AS cited_flag, e.citing FROM '${graph}/edges-*.parquet' e JOIN it ON it.w = e.cited WHERE NOT e.rec AND e.y BETWEEN ${w.citing[0]} AND ${w.citing[1]}`)
   const cites = await db.rows(`SELECT ed.cited, ed.cited_flag, k.doi AS citing, k.d::VARCHAR AS d, k.retracted AS citing_flag FROM ed JOIN '${graph}/journal-works-*.parquet' k ON k.w = ed.citing WHERE k.eligible`)
