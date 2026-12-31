@@ -32,7 +32,7 @@ export const ROUTINE_RUNS = Object.freeze([
 ])
 
 /** Published editions and releases: new files may be added, existing ones never change without a decision. */
-export const isPublishedEdition = path => /^rankings\/(citation|pcs-q)\/.*-\d{4}\.[a-z.]+$/.test(path) || /^releases\/[^/]+\/manifest\.json$/.test(path)
+export const isPublishedEdition = path => /^rankings\/(citation|pcs-q)\/.*-\d{4}\.[a-z.]+$/.test(path) || /^releases\/[^/]+\/manifest\.json$/.test(path) || /^benchmarks\/GB-[^/]+\//.test(path)
 
 const nameKey = s => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[\s.,]+/g, ' ').trim()
 /** A record can name several publishers, separated by semicolons. */

@@ -13,6 +13,8 @@ import { rankCitationEdition } from '../src/citation-ranking.mjs'
 import { calculatePNCI, buildBaselines } from '../src/pnci.mjs'
 import { EDITORIAL_GOVERNANCE_ITEMS, RESEARCH_INTEGRITY_ITEMS, INFRASTRUCTURE_ITEMS } from '../src/ajr-early-stage.mjs'
 import { TRANSPARENCY_ITEMS } from '../src/shared-dimensions.mjs'
+import { rateEarly, rateMature } from '../src/ajr2/score.mjs'
+import { classifyStage } from '../src/ajr2/stage.mjs'
 
 const IDENTITY = ['publisher', 'source_group', 'title', 'short_title', 'website_url', 'oai_base_url', 'country', 'registration_country', 'journal_code']
 const blind = record => new Proxy(record, {
@@ -48,6 +50,13 @@ test('AJR-M does not read who publishes the journal', () => {
   const peerSets = buildCitationPeerSets(ranking, ranking.map((r, i) => ({ journal_id: r.journal_id, pci: i, pci_5yr: i })))
   const { rating } = rateMatureJournal({ journal: journal('1990-01-01'), journalEvidence, worksEvidence, peerSets, countsByYear: { 2021: 50, 2022: 50, 2023: 50, 2024: 50, 2025: 50 }, ratingDate })
   assert.ok(rating.total_score > 0)
+})
+
+test('AJR 2.0 (shadow) does not read who publishes the journal', () => {
+  const j = blind({ statuses: {}, category: null, frequency: null, schedule: null, year_only: false, inventory_confirmed: true, continuity: { windows: 1, active: 1 }, yearly: [1, 1, 1, 1, 1], items: 5, months: 70, months_since_last: 1, active_years: 5, window_items: 4, citation_measured: false, citation: null })
+  assert.equal(rateEarly(j).total, null)
+  assert.equal(rateMature(j).total, null)
+  assert.equal(classifyStage(j).stage, 'transition')
 })
 
 test('PQF does not read who publishes the journal', () => {
