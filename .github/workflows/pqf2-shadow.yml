@@ -1,0 +1,53 @@
+name: PQF 2.0 shadow run
+
+# PQF 2.0 (posi-data PQF-2.0-SPEC.md) on the Core Collection, beside the PQF 1.0
+# scores in force. Reads public posi-data, writes nothing to it, and changes no
+# score, status or certification. Only totals are kept: results that name
+# journals are not published while the method is experimental.
+
+on:
+  schedule:
+    - cron: '40 4 3 * *'   # 3rd of each month, after the PQF review of the 1st
+  workflow_dispatch:
+
+concurrency:
+  group: pqf2-shadow
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  shadow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Check out posi-data
+        uses: actions/checkout@v5
+        with:
+          repository: WENSHAO521/posi-data
+          path: posi-data
+          sparse-checkout: |
+            corpus
+            journals/discovered
+
+      - name: Assess and compare
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          node scripts/pqf2-sample.mjs --posi-data posi-data --addresses out/addresses.jsonl
+          node scripts/pqf2-shadow.mjs --journals posi-data/corpus/core-collection.json --directory out/addresses.jsonl --out out/results.jsonl
+          node scripts/pqf2-compare.mjs --journals posi-data/corpus/core-collection.json --results out/results.jsonl --totals --out out/pqf2-shadow-totals.json
+          { echo '```json'; cat out/pqf2-shadow-totals.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pqf2-shadow-totals
+          path: out/pqf2-shadow-totals.json
+          retention-days: 90
