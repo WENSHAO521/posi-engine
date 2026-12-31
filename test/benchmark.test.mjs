@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { benchmarkEligibility, categoryUse, EXCLUSIONS } from '../src/benchmark/eligibility.mjs'
-import { doiKind, regionOf } from '../src/benchmark/describe.mjs'
+import { composition, doiKind, regionOf } from '../src/benchmark/describe.mjs'
 import { derive, membershipChanges, snapshotFindings } from '../src/benchmark/snapshot.mjs'
 import { reliability } from '../src/indicators/definitions.mjs'
 
@@ -90,4 +90,11 @@ test('a stored snapshot that was edited, or does not follow from its journal lis
 test('changes between snapshots follow a renamed key, and give the reason a journal left', () => {
   const before = [{ id: 'A0', category: 'P1.01' }, { id: 'old', category: 'P1.02' }, { id: 'B', category: 'P1.02' }, { id: 'C', category: 'P1.01' }, { id: 'lost', category: 'P1.01' }, { id: 'A1', category: 'P1.02' }]
   assert.deepEqual(membershipChanges(before, rows, new Map([['old', 'B']])), { before: 6, stayed: 2, stayed_other_category: 1, left: { too_few_items: 1 }, gone: 1, merged: 1, joined: 18 })
+})
+
+test('small groups are added up, never dropped: every breakdown has the totals of the population', () => {
+  const list = [...rows, { ...row('F'), country: 'NA' }, { ...row('G'), country: 'BW' }], c = composition(list, r => r.country, { minimum: 5 })
+  assert.deepEqual(Object.keys(c), ['ZA', 'groups under 5 active journals'])
+  assert.equal(c['groups under 5 active journals'].benchmark, 2)
+  assert.equal(Object.values(c).reduce((s, g) => s + g.registry, 0), list.length)
 })

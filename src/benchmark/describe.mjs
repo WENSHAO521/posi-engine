@@ -33,12 +33,14 @@ export const accessKind = ({ in_doaj, open_access }) => (in_doaj ? 'in DOAJ' : o
 
 /**
  * Counts by the values of one description, at each level of the population. `rate` is benchmark over active: a group far
- * below the total rate is under-represented among the journals that others are compared with.
+ * below the total rate is under-represented among the journals that others are compared with. Groups with fewer than
+ * `minimum` active journals are added up in one entry, so that every breakdown has the same totals.
  */
 export function composition(rows, key, { minimum = 0 } = {}) {
-  const groups = new Map()
+  const groups = new Map(), active = new Map(), nameOf = r => key(r) ?? 'unknown'
+  for (const r of rows) if (r.active) active.set(nameOf(r), (active.get(nameOf(r)) ?? 0) + 1)
   for (const r of rows) {
-    const k = key(r) ?? 'unknown', g = groups.get(k) ?? { registry: 0, active: 0, evaluation_eligible: 0, benchmark: 0, standard: 0 }
+    const own = nameOf(r), k = (active.get(own) ?? 0) >= minimum ? own : `groups under ${minimum} active journals`, g = groups.get(k) ?? { registry: 0, active: 0, evaluation_eligible: 0, benchmark: 0, standard: 0 }
     g.registry++
     if (r.active) g.active++
     if (r.evaluation_eligible) g.evaluation_eligible++
@@ -46,6 +48,6 @@ export function composition(rows, key, { minimum = 0 } = {}) {
     if (r.benchmark === 'standard') g.standard++
     groups.set(k, g)
   }
-  return Object.fromEntries([...groups].filter(([, g]) => g.active >= minimum).sort((a, b) => b[1].active - a[1].active || (a[0] < b[0] ? -1 : 1))
+  return Object.fromEntries([...groups].sort((a, b) => b[1].active - a[1].active || (a[0] < b[0] ? -1 : 1))
     .map(([k, g]) => [k, { ...g, rate: g.active ? Math.round(1000 * g.benchmark / g.active) / 1000 : null }]))
 }
