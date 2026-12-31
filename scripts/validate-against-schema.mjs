@@ -40,6 +40,8 @@ import { issnIntegrityFindings, findingKey, journalCodeAliasConflicts, parseOpen
 import { duplicateJournalIdFindings, doiFindings, parseSupersessionCsv } from '../src/data-integrity.mjs'
 import { validateSupersessionRows } from '../src/migration/supersession.mjs'
 import { lineageFindings } from '../src/identity/journal-identity.mjs'
+import { taxonomyFindings } from '../src/subjects/taxonomy.mjs'
+import { TOPICS } from '../src/subjects/classify.mjs'
 
 function arg(name, fallback = null) {
   const i = process.argv.indexOf(`--${name}`)
@@ -126,6 +128,23 @@ try {
   }
   console.log(`Checked titles of ${count} Core Collection journals`)
 } catch (e) { errors++; console.log('INVALID core-collection title check could not run:', e.message) }
+
+// taxonomy/psc: every version file is well formed, current.json names one that exists, and the level 3 draft defines
+// every code the shadow crosswalk uses.
+try {
+  const dir = join(posiDataDir, 'taxonomy/psc'), files = readdirSync(dir).filter(f => /^v.*\.json$/.test(f))
+  const validateCategory = ajv.compile(JSON.parse(readFileSync(join(posiDataDir, 'schema/category.schema.json'), 'utf-8')))
+  const current = JSON.parse(readFileSync(join(dir, 'current.json'), 'utf-8')).file
+  const problems = files.includes(current) ? [] : [`current.json names ${current}, which is not there`]
+  for (const f of files) {
+    const taxonomy = JSON.parse(readFileSync(join(dir, f), 'utf-8'))
+    for (const c of taxonomy.categories) if (!validateCategory(c)) problems.push(`${f} ${c.code}: ${JSON.stringify(validateCategory.errors)}`)
+    const targets = f === 'v1.1-draft.json' ? [...TOPICS.values()].map(t => t.psc).filter(Boolean) : []
+    problems.push(...taxonomyFindings(taxonomy, targets).map(p => `${f}: ${p}`))
+  }
+  for (const p of problems) { errors++; console.log(`INVALID taxonomy ${p}`) }
+  console.log(`Validated ${files.length} taxonomy files`)
+} catch (e) { errors++; console.log('INVALID taxonomy check could not run:', e.message) }
 
 // journals/discovered/*.jsonl
 try {
