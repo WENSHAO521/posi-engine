@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { openDuck } from '../scripts/graph/duck.mjs'
-import { agesSql, citedSql, citingSql, focusSql, outputSql, pairsSql, receivedSql, relationsSql, sourcesSql, topItemsSql } from '../src/integrity/flows-sql.mjs'
+import { agesSql, citedSql, citingSql, focusSql, otherReferencesSql, outputSql, pairsSql, receivedSql, relationsSql, sourcesSql, topItemsSql } from '../src/integrity/flows-sql.mjs'
 import { assess, quantile, riseOf, shareAtLeast, usualByCategory, windowFocused } from '../src/integrity/signals.mjs'
 
 const row = (more = {}) => ({ j: 1, category: null, items: 50, citations: 100, self: 5, one_source: 0, bulk: 0, top_item: 5, squares: 400, works: 20, works_with_references: 20, sources: [], prior: null, ...more })
@@ -66,6 +66,8 @@ test('a rise is flagged only with a narrow origin', () => {
   assert.equal(riseOf(now({ self: 45 }), { change: 1 }).origin, 'self_citation')
   assert.ok(names(assess(now({ self: 45 }), usual)).includes('sudden_rise'))
   assert.equal(riseOf(now({ sources: [source({ citations: 45, prior: 0 })] }), { change: 1 }).origin, 'one_source')
+  // The largest source is not the one that rose.
+  assert.equal(riseOf(row({ citations: 220, squares: 1200, prior: row({ squares: 300 }), sources: [source({ citations: 90, prior: 90 }), source({ j: 3, citations: 80, prior: 0 })] }), { change: 1 }).origin, 'one_source')
   assert.equal(riseOf(now({ bulk: 40 }), { change: 1 }).origin, 'few_citing_works')
   assert.equal(riseOf(now({ top_item: 50 }), { change: 1 }).origin, 'one_item')
   assert.deepEqual(names(assess(now({ top_item: 50 }), usual)), [])
@@ -77,6 +79,8 @@ test('a rise is not one when the category rose as well, when chance explains it,
   assert.equal(riseOf({ ...now, squares: 9000 }, { change: 1 }), null)
   assert.equal(riseOf({ ...now, prior: { ...before, citations: 9 } }, { change: 1 }), null)
   assert.equal(riseOf(row(), { change: 1 }), null)
+  // The raw rate halved while the category fell to a fifth: what fell is not the origin of a rise.
+  assert.equal(riseOf(row({ citations: 100, self: 10, squares: 300, prior: row({ citations: 200, self: 100, squares: 1000 }) }), { change: 0.2 }).origin, 'broad')
   const hidden = { ...now, prior: { ...before, works_with_references: 0 } }
   assert.equal(riseOf(hidden, { change: 1 }).origin, 'references_became_visible')
   assert.ok(!names(assess(hidden, usual)).includes('sudden_rise'))
@@ -91,22 +95,22 @@ test('the SQL counts what it should: windows, retraction, duplicates, records, t
       [14, 1, 2024, 'article', true, false, true, 0], [15, 1, 2021, 'article', true, false, false, 0], [16, 1, 2024, 'editorial', false, false, false, 0],
       // citing works: 21 and 22 of journal 2, 23 retracted, 17 of journal 1 itself
       [21, 2, 2025, 'article', true, false, false, 9], [22, 2, 2025, 'review', true, false, false, 0], [23, 2, 2025, 'article', true, true, false, 5], [17, 1, 2025, 'article', true, false, false, 0],
-      [24, 2, 2025, 'article', true, false, false, 0],
+      [24, 2, 2025, 'article', true, false, false, 0], [25, 2, 2025, 'article', true, false, false, 0], [18, 1, 1990, 'editorial', false, false, false, 0],
     ].map(([w, j, y, ty, eligible, retracted, duplicate, refs]) => `(${w}, ${j}, ${y}, '${ty}', ${eligible}, ${retracted}, ${duplicate}, ${refs}, '10.1/${w}')`)
     await db.run(`CREATE TABLE works AS SELECT * FROM (VALUES ${works.join(', ')}) t(w, j, y, ty, eligible, retracted, duplicate, refs, doi)`)
     // citing, cited, sources, record
-    await db.run(`CREATE TABLE edges AS SELECT * FROM (VALUES (21, 11, 1, false), (21, 12, 3, false), (22, 11, 3, false), (23, 11, 3, false), (17, 11, 3, false), (21, 13, 3, false), (21, 14, 3, false), (21, 15, 3, false), (21, 16, 3, false), (22, 12, 3, true)) t(citing, cited, src, rec)`)
+    await db.run(`CREATE TABLE edges AS SELECT * FROM (VALUES (21, 11, 1, false), (21, 12, 3, false), (22, 11, 3, false), (23, 11, 3, false), (17, 11, 3, false), (21, 13, 3, false), (21, 14, 3, false), (21, 15, 3, false), (21, 16, 3, false), (22, 12, 3, true), (25, 18, 2, false)) t(citing, cited, src, rec)`)
     await db.run(`CREATE TABLE rel AS ${relationsSql('edges', `(${citingSql('works', [2021, 2025])})`, `(${citedSql('works', 0, 1)})`)}`)
     assert.equal((await db.one('SELECT count(*) AS n FROM rel')).n, 5)
     await db.run(`CREATE TABLE pairs AS ${pairsSql('rel')}`)
     assert.deepEqual(await db.rows('SELECT j, t, cj, n, works, most, one FROM pairs ORDER BY cj'), [{ j: 1, t: 2025, cj: 1, n: 1, works: 1, most: 1, one: 0 }, { j: 1, t: 2025, cj: 2, n: 3, works: 2, most: 2, one: 1 }])
     await db.run(`CREATE TABLE top AS ${topItemsSql('rel')}`)
-    await db.run(`CREATE TABLE output AS ${outputSql('works', 'rel', [2021, 2025])}`)
+    await db.run(`CREATE TABLE output AS ${outputSql('works', `(${otherReferencesSql('edges', 'works', [2021, 2025])})`, [2021, 2025])}`)
     await db.run(`CREATE TABLE received AS ${receivedSql('pairs', 'top', 'output')}`)
     // Item 14 is a duplicate and 16 an editorial; the retracted item stays in the denominator.
     assert.deepEqual(await db.one('SELECT items, works, with_references, c, own, top_item, squares FROM received WHERE j = 1 AND t = 2025'), { items: 3, works: 1, with_references: 1, c: 4, own: 1, top_item: 3, squares: 10 })
-    // 21 has references by OpenAlex, 22 by the graph alone, 24 none; 23 is retracted.
-    assert.deepEqual(await db.one('SELECT works, with_references FROM received WHERE j = 2 AND t = 2025'), { works: 3, with_references: 2 })
+    // 21 has references by OpenAlex, 22 by the graph alone, 25 there too but only to an old item, 24 none; 23 is retracted.
+    assert.deepEqual(await db.one('SELECT works, with_references FROM received WHERE j = 2 AND t = 2025'), { works: 4, with_references: 3 })
     await db.run(`CREATE TABLE journals AS SELECT * FROM (VALUES (1, 'A'), (2, 'A')) t(j, cat)`)
     const s = await db.rows(sourcesSql('pairs', 'received', 'journals', { share: 0.05, least: 3 }))
     assert.deepEqual(s.map(r => [r.j, r.cj, r.n, r.back, r.prior, r.expected]), [[1, 2, 3, 0, 0, null]]) // nobody else in the category is cited

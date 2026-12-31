@@ -10,6 +10,10 @@ const types = ITEM_TYPES.map(t => `'${t}'`).join(', ')
 export const citingSql = (journalWorks, [from, until]) => `
 SELECT w, j, y FROM ${journalWorks} WHERE eligible AND NOT retracted AND y BETWEEN ${from} AND ${until}`
 
+/** Citing works for which OpenAlex holds no reference, but which the graph has citing something, whatever its age or type. */
+export const otherReferencesSql = (edges, journalWorks, [from, until]) => `
+SELECT DISTINCT e.citing AS w FROM ${edges} e SEMI JOIN (${citingSql(journalWorks, [from, until])} AND coalesce(refs, 0) = 0) k ON k.w = e.citing`
+
 /** Items as the shadow indicators count them, with the citations to retracted ones left out. */
 export const citedSql = (journalWorks, bucket, buckets) => `
 SELECT w, j, y, doi IS NOT NULL AS doi FROM ${journalWorks} WHERE ty IN (${types}) AND NOT duplicate AND NOT retracted AND w % ${buckets} = ${bucket}`
@@ -40,11 +44,11 @@ export const topItemsSql = relations => `
 SELECT j, t, max(n)::INTEGER AS top_item, sum(n * n)::DOUBLE AS squares FROM (SELECT j, cy AS t, w, count(*) AS n FROM ${relations} WHERE ${IN_WINDOW} GROUP BY ALL) GROUP BY ALL`
 
 /** Eligible items per window and the journal's own articles of the year, with those that have a reference in the graph. */
-export const outputSql = (journalWorks, relations, [from, until]) => `
-WITH g AS (SELECT DISTINCT cw FROM ${relations}),
+export const outputSql = (journalWorks, otherReferences, [from, until]) => `
+WITH g AS (SELECT DISTINCT w FROM ${otherReferences}),
 i AS (SELECT j, t, count(*)::INTEGER AS items FROM ${journalWorks}, (SELECT unnest(range(${from}, ${until + 1})) AS t) WHERE ty IN (${types}) AND NOT duplicate AND t - y BETWEEN 1 AND 2 GROUP BY ALL),
-o AS (SELECT j, y AS t, count(*)::INTEGER AS works, count(*) FILTER (refs > 0 OR g.cw IS NOT NULL)::INTEGER AS with_references
-  FROM ${journalWorks} k LEFT JOIN g ON g.cw = k.w WHERE eligible AND NOT retracted AND y BETWEEN ${from} AND ${until} GROUP BY ALL)
+o AS (SELECT j, y AS t, count(*)::INTEGER AS works, count(*) FILTER (refs > 0 OR g.w IS NOT NULL)::INTEGER AS with_references
+  FROM ${journalWorks} k LEFT JOIN g ON g.w = k.w WHERE eligible AND NOT retracted AND y BETWEEN ${from} AND ${until} GROUP BY ALL)
 SELECT j, t, coalesce(items, 0) AS items, coalesce(works, 0) AS works, coalesce(with_references, 0) AS with_references FROM i FULL JOIN o USING (j, t)`
 
 /** Citations of a pair to items of the last two and of the last four years, for the pairs named. */

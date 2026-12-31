@@ -103,8 +103,9 @@ export function riseOf(r, usual) {
   if (before < LIMITS.priorPci || ratio <= LIMITS.rise) return null
   const relative = x => Math.max(x.squares / x.items - (x.citations / x.items) ** 2, 0) / x.items / (x.citations / x.items) ** 2
   if (Math.log(ratio) <= LIMITS.z * Math.sqrt(relative(r) + relative(p))) return null
-  const scale = r.items / p.items, extra = r.citations - p.citations * scale, part = (a, b) => (a - (b ?? 0) * scale) / extra
-  const top = r.sources?.[0], seen = x => (x?.works ? x.works_with_references / x.works : null)
+  // What each origin would give had it only followed the number of items and the category, as in the ratio above.
+  const scale = r.items / p.items * usual.change, extra = r.citations - p.citations * scale, part = (a, b) => (a - (b ?? 0) * scale) / extra
+  const top = (r.sources ?? []).reduce((best, s) => (!best || part(s.citations, s.prior) > part(best.citations, best.prior) ? s : best), null), seen = x => (x?.works ? x.works_with_references / x.works : null)
   const appeared = (a, b) => a != null && b != null && a - b > LIMITS.referencesChange
   const origins = [
     { origin: 'self_citation', share: part(r.self, p.self), data: appeared(seen(r), seen(p)) },

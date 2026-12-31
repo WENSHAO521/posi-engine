@@ -24,7 +24,7 @@ const years = Array.from({ length: year - first - 1 }, (_, i) => first + 2 + i)
 const db = await openDuck({ tmp: join(out, 'spill'), memory: arg('memory', '11GB') })
 const file = name => `'${join(out, name)}'`, part = p => `read_parquet('${flows}/relations/p=${p}/*.parquet', hive_partitioning = false)`, every = `read_parquet('${flows}/relations/*/*.parquet', hive_partitioning = false)`
 for (let p = 0; p < 32; p++) { await db.parquet(pairsSql(part(p)), join(out, `pairs-${p}.parquet`)); await db.parquet(topItemsSql(part(p)), join(out, `top-${p}.parquet`)) }
-await db.parquet(outputSql(`'${graph}/journal-works-*.parquet'`, every, [first, year]), join(out, 'output.parquet'))
+await db.parquet(outputSql(`'${graph}/journal-works-*.parquet'`, `'${flows}/references.parquet'`, [first, year]), join(out, 'output.parquet'))
 await db.parquet(receivedSql(file('pairs-*.parquet'), file('top-*.parquet'), file('output.parquet')), join(out, 'received.parquet'))
 
 const subjects = new Map(gunzipSync(readFileSync(arg('subjects'))).toString('utf-8').trim().split('\n').map(l => { const s = JSON.parse(l); return [s.posi_id, s.primary] }))
@@ -33,7 +33,7 @@ writeFileSync(join(out, 'journals.jsonl'), [...journals].map(([j, id]) => JSON.s
 await db.run(`CREATE TEMP TABLE journals AS SELECT * FROM read_json(${file('journals.jsonl')}, columns = {j: 'BIGINT', cat: 'VARCHAR'})`)
 await db.run(`CREATE TEMP TABLE received AS SELECT * FROM ${file('received.parquet')}`)
 await db.run(`CREATE TEMP TABLE sources AS ${sourcesSql(file('pairs-*.parquet'), 'received', 'journals', { share: 0.05, least: 5 })}`)
-await db.parquet(focusSql(every, `(SELECT j, t, cj FROM sources WHERE t >= ${years[0]} UNION ALL SELECT j, t, j AS cj FROM received WHERE t >= ${years[0]} AND own > 0)`), join(out, 'ages.parquet'))
+await db.parquet(focusSql(every, `(SELECT j, t, cj FROM sources WHERE t >= ${years[0]} UNION ALL SELECT j, t, j AS cj FROM received WHERE t >= ${years[0]} AND c > 0)`), join(out, 'ages.parquet'))
 await db.parquet(`SELECT j, cy AS t, sum(own + others) FILTER (age <= 2)::INTEGER AS two, sum(own + others)::INTEGER AS four FROM '${flows}/ages.parquet' WHERE age BETWEEN 1 AND 4 GROUP BY ALL`, join(out, 'ages-all.parquet'))
 
 const key = (j, t) => `${j}|${t}`, sources = new Map(), rows = new Map()
