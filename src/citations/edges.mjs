@@ -45,9 +45,9 @@ export function sourceOverlap(edges) {
 }
 
 /**
- * The full record of one row of the citation graph (GRAPH-0.1). The graph files hold a relation as four numbers; what
+ * The full record of one row of the citation graph (GRAPH-0.1). The graph files hold a relation as a few numbers; what
  * is the same for every relation of an edition (sources, dates) is in its graph.json, and is added here.
- * @param {{ citing: number, cited: number, src: number }} row
+ * @param {{ citing: number, cited: number, src: number, rec?: boolean }} row
  * @param {{ sources: Record<string, { bit: number, version: string }>, observedAt: string, citing?: object, cited?: object }} edition
  *   - `citing` and `cited`: the works' rows of journal-works, when they are in a journal
  */
@@ -59,7 +59,7 @@ export function graphEdgeRecord(row, { sources, observedAt, citing = null, cited
     citing_publication_date: citing?.d ?? null, cited_publication_date: cited?.d ?? null,
     source_records: records, first_observed_at: observedAt, last_verified_at: observedAt,
     // OpenCitations joins works by identifier; how OpenAlex matched a reference is not stated in its data.
-    match_confidence: row.src & (sources.opencitations?.bit ?? 0) ? 'identifier' : 'as_stated_by_source', verification_status: records.length > 1 ? 'multiple_sources' : 'single_source', citation_type: 'reference_list',
+    match_confidence: row.src & (sources.opencitations?.bit ?? 0) ? 'identifier' : 'as_stated_by_source', verification_status: records.length > 1 ? 'multiple_sources' : 'single_source', citation_type: row.rec ? 'record_link' : 'reference_list',
     self_citation_status: citing && cited ? (citing.j === cited.j ? 'journal_self_citation' : 'not_journal_self_citation') : 'not_checked',
     retraction_status: [[citing, 'citing_retracted'], [cited, 'cited_retracted']].filter(([w]) => w?.retracted).map(([, s]) => s).join('+') || (citing && cited ? 'none' : 'not_checked'),
     anomaly_status: 'not_checked', schema_version: EDGE_SCHEMA_VERSION,

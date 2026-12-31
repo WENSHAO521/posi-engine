@@ -4,7 +4,8 @@ name: Citation graph (experimental)
 # (posi-data/CITATION-GRAPH-0.1-SPEC.md). Run by hand: no published metric reads the result yet. It writes one
 # prerelease of this repository, citation-graph-<snapshot date>, and touches nothing else.
 #
-# The extracts are split over runners; one runner then unites them, which needs most of its disk.
+# The extracts are split over runners; one runner then unites them, which needs most of its disk. The topics of the
+# works stay with the run as artifacts for 14 days.
 
 on:
   workflow_dispatch:
@@ -50,7 +51,16 @@ jobs:
       - run: npm ci
       - run: node scripts/graph/extract-openalex.mjs --out x --from-year "$FROM_YEAR" --until-year "$UNTIL_YEAR" --shard ${{ matrix.shard }}/8 --memory 10GB
       - uses: actions/upload-artifact@v6
-        with: { name: 'openalex-${{ matrix.shard }}', path: 'x/*.*', retention-days: 3, compression-level: 0 }
+        with:
+          name: openalex-${{ matrix.shard }}
+          path: |
+            x/works-*
+            x/edges-*
+            x/batch-*
+          retention-days: 3
+          compression-level: 0
+      - uses: actions/upload-artifact@v6
+        with: { name: 'topics-${{ matrix.shard }}', path: 'x/topics-*', retention-days: 14, compression-level: 0 }
 
   opencitations:
     runs-on: ubuntu-latest
@@ -123,7 +133,7 @@ jobs:
           gh release download "$TAG" -p global-corpus.json.gz
           node scripts/graph/harvest-crossref-years.mjs --out crossref-years.jsonl
           node scripts/graph/build-journal-sources.mjs --corpus global-corpus.json.gz --out g
-          node scripts/graph/build-graph.mjs --openalex oa --opencitations oc --sources g/journal-sources.parquet --out g --from-year "$FROM_YEAR" --until-year "$UNTIL_YEAR" --memory 12GB
+          node scripts/graph/build-graph.mjs --openalex oa --opencitations oc --sources g/journal-sources.parquet --out g --from-year "$FROM_YEAR" --until-year "$UNTIL_YEAR" --memory 12GB --discard-inputs
           node scripts/graph/build-quality.mjs --graph g --sources g/journal-sources.parquet --corpus global-corpus.json.gz --crossref-years crossref-years.jsonl --out g --from-year "$FROM_YEAR" --until-year "$((UNTIL_YEAR - 1))" --memory 12GB
       - name: Release
         run: |

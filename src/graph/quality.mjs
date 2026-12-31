@@ -61,13 +61,15 @@ const ratio = (of, all) => ({ of, all, ratio: all > 0 ? of / all : null })
  * @param {object|null} row - of journalQualitySql; null when no source places a work in the journal
  * @param {{ expected: number }|null} crossref - DOIs Crossref counts for the same journal and years; null when it holds
  *   no such journal, undefined when it was not asked or did not answer
+ * @param {boolean} listed - whether the inventory holds works of the journal in any year
  */
-export function journalQuality(row, crossref) {
+export function journalQuality(row, crossref, listed = !!row) {
   const inventory = crossref === undefined ? { state: 'SOURCE_UNAVAILABLE' } : crossref === null ? { state: 'NOT_INDEXED' }
     : crossref.expected === 0 ? { state: 'OBSERVED_ZERO', of: 0, all: 0, ratio: null }
       // Crossref also counts issue and cover records, so a ratio below 1 is a sign to look, not a count of missing works.
       : { state: 'OBSERVED_POSITIVE', ...ratio(row?.crossref_records ?? 0, crossref.expected) }
-  if (!row) return { state: 'NOT_INDEXED', eligible: null, inventory }
+  // Nothing published in these years is not the same as unknown to the sources.
+  if (!row) return { state: listed ? 'NOT_APPLICABLE' : 'NOT_INDEXED', eligible: null, inventory }
   const e = row.eligible
   if (!e) return { state: 'INSUFFICIENT_DATA', eligible: 0, inventory }
   const observable = row.observed_positive + row.observed_zero

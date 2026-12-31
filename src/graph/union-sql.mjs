@@ -14,6 +14,17 @@ export const EDGE_SOURCES = Object.freeze({ openalex_snapshot: 1, opencitations:
 export const ELIGIBLE_TYPES = Object.freeze(Object.keys(OPENALEX_TYPE_TO_DOCUMENT_TYPE).filter(isOpenAlexTypeCitable))
 export const eligibleSql = (a = '') => `(${a}ty IN (${ELIGIBLE_TYPES.map(t => `'${t}'`).join(', ')}) AND NOT ${a}paratext)`
 
+/**
+ * Records that link to a work without being scholarship that cites it. DataCite registers dataset records by the
+ * million whose "references" are other downloads; reviews, notices and supplements point at the work they belong to.
+ */
+export const RECORD_TYPES = Object.freeze(['dataset', 'software', 'supplementary-materials', 'paratext', 'peer-review', 'erratum', 'retraction', 'libguides', 'other'])
+/** What a citing work is judged by. `rec`: one of the types above; `countable`: an eligible work in a journal, not retracted. */
+export const citingWorksSql = (works, journalWorks, canon, from, until) => `
+SELECT k.w, k.ty IS NULL OR k.ty IN (${RECORD_TYPES.map(t => `'${t}'`).join(', ')}) OR k.paratext AS rec, j.j, coalesce(j.eligible AND NOT k.retracted, false) AS countable, k.retracted
+FROM ${works} k LEFT JOIN (SELECT w, j, eligible FROM ${journalWorks} WHERE y BETWEEN ${from} AND ${until}) j ON j.w = k.w ANTI JOIN ${canon} c ON c.w = k.w
+WHERE k.y BETWEEN ${from} AND ${until}`
+
 /** Work numbers left out because another number carries the same DOI: w -> c, the journal's own record first, then the lowest number. */
 export const doiDuplicatesSql = keys => `
 SELECT w, c FROM (
@@ -38,21 +49,26 @@ SELECT coalesce(a.c, e.citing) AS citing, coalesce(b.c, e.cited) AS cited, e.y
 FROM ${edges} e LEFT JOIN ${canon} a ON a.w = e.citing LEFT JOIN ${canon} b ON b.w = e.cited
 WHERE coalesce(a.c, e.citing) <> coalesce(b.c, e.cited)`
 
-/** One bucket of the union. `y` is the citing work's year in OpenAlex, whichever source reports the relation. */
-export const unionSql = (openalex, opencitations) => `
-SELECT cited, citing, max(y) AS y, bit_or(src)::UTINYINT AS src FROM (
-  SELECT cited, citing, y, ${EDGE_SOURCES.openalex_snapshot} AS src FROM ${openalex}
-  UNION ALL SELECT cited, citing, y, ${EDGE_SOURCES.opencitations} AS src FROM ${opencitations}
-) GROUP BY cited, citing`
+/**
+ * One bucket of the union. `y` is the citing work's year in OpenAlex, whichever source reports the relation; `rec` marks
+ * a relation that starts from a record, not from scholarship.
+ */
+export const unionSql = (openalex, opencitations, citing) => `
+SELECT u.*, coalesce(g.rec, true) AS rec, g.j AS cj, coalesce(g.countable, false) AS countable, coalesce(g.retracted, false) AS retracted FROM (
+  SELECT cited, citing, max(y) AS y, bit_or(src)::UTINYINT AS src FROM (
+    SELECT cited, citing, y, ${EDGE_SOURCES.openalex_snapshot} AS src FROM ${openalex}
+    UNION ALL SELECT cited, citing, y, ${EDGE_SOURCES.opencitations} AS src FROM ${opencitations}
+  ) GROUP BY cited, citing
+) u LEFT JOIN ${citing} g ON g.w = u.citing`
 
 /**
- * Citations of each work published in a journal, by citing year. `n` counts every citing work; `nj` only eligible
- * works in journals that are not retracted; `nj_self` those of `nj` from the same journal.
+ * Citations of each work published in a journal, by citing year. `n` counts citing works of every scholarly type, in
+ * journals or not; `nj` only eligible works in journals that are not retracted; `nj_self` those of `nj` from the same
+ * journal; `n_records` the relations left out of `n` because they start from a record.
  */
-export const workCitationsSql = (edges, citing, cited) => `
-SELECT e.cited AS w, e.y AS cy, count(*)::UINTEGER AS n,
-  count(*) FILTER (e.src = 1)::UINTEGER AS n_openalex_only, count(*) FILTER (e.src = 2)::UINTEGER AS n_opencitations_only,
-  count(*) FILTER (g.countable)::UINTEGER AS nj, count(*) FILTER (g.countable AND g.j = t.j)::UINTEGER AS nj_self,
-  count(*) FILTER (g.retracted)::UINTEGER AS n_from_retracted
-FROM ${edges} e JOIN ${cited} t ON t.w = e.cited LEFT JOIN ${citing} g ON g.w = e.citing
-GROUP BY e.cited, e.y ORDER BY w, cy`
+export const workCitationsSql = (edges, cited) => `
+SELECT e.cited AS w, e.y AS cy, count(*) FILTER (NOT rec)::UINTEGER AS n,
+  count(*) FILTER (NOT rec AND src = 1)::UINTEGER AS n_openalex_only, count(*) FILTER (NOT rec AND src = 2)::UINTEGER AS n_opencitations_only,
+  count(*) FILTER (countable)::UINTEGER AS nj, count(*) FILTER (countable AND cj = t.j)::UINTEGER AS nj_self,
+  count(*) FILTER (NOT rec AND retracted)::UINTEGER AS n_from_retracted, count(*) FILTER (rec)::UINTEGER AS n_records
+FROM ${edges} e JOIN ${cited} t ON t.w = e.cited GROUP BY e.cited, e.y ORDER BY w, cy`

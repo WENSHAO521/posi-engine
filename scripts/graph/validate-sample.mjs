@@ -13,8 +13,11 @@ import { arg, getJson, MAILTO } from '../global/lib.mjs'
 import { openDuck } from './duck.mjs'
 
 const n = Number(arg('n', 120)), db = await openDuck()
+// Every citing year, the snapshot's own year included: the other sources do not stop at the year work-counts stops at.
+await db.run(`CREATE TEMP TABLE pool AS SELECT k.w, k.doi, k.y, k.reg, coalesce(c.n, 0) AS n FROM '${arg('counts')}' k LEFT JOIN (SELECT w, sum(n)::BIGINT AS n FROM '${arg('graph')}/work-citations-*.parquet' GROUP BY w) c ON c.w = k.w
+  WHERE k.eligible AND NOT k.duplicate AND k.doi IS NOT NULL AND k.reg & 1 <> 0 AND k.y <= 2024`)
 // hash() orders the works at random but always the same way.
-const pick = (where, k) => db.rows(`SELECT w, doi, y, n, n_both, reg FROM '${arg('counts')}' WHERE eligible AND NOT duplicate AND doi IS NOT NULL AND reg & 1 <> 0 AND y <= 2024 AND ${where} ORDER BY hash(w + ${Number(arg('seed', 7))}) LIMIT ${k}`)
+const pick = (where, k) => db.rows(`SELECT * FROM pool WHERE ${where} ORDER BY hash(w + ${Number(arg('seed', 7))}) LIMIT ${k}`)
 const sample = [...(await pick('n < 5', n / 2)), ...(await pick('n >= 5', n / 2))]
 const rows = []
 for (const s of sample) {

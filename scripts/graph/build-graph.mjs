@@ -3,7 +3,7 @@
  * The citation graph and the publication inventory from the extracts.
  *
  *   node scripts/graph/build-graph.mjs --openalex <dir> --opencitations <dir> --sources <dir>/journal-sources.parquet --out <dir>
- *        [--buckets 32] [--memory 12GB] [--from-year 2021] [--until-year 2026]
+ *        [--buckets 32] [--memory 12GB] [--from-year 2021] [--until-year 2026] [--discard-inputs] [--allow-partial]
  *
  * --opencitations holds index-*.parquet and meta-ids.parquet. Each step writes a whole file or none, and a step whose
  * file exists is skipped, so a stopped run resumes. Writes to --out:
@@ -15,13 +15,18 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { arg } from '../global/lib.mjs'
-import { canonEdgesSql, doiDuplicatesSql, eligibleSql, ELIGIBLE_TYPES, GRAPH_VERSION, omidMapSql, unionSql, workCitationsSql } from '../../src/graph/union-sql.mjs'
+import { arg, flag } from '../global/lib.mjs'
+import { canonEdgesSql, citingWorksSql, doiDuplicatesSql, eligibleSql, ELIGIBLE_TYPES, GRAPH_VERSION, omidMapSql, RECORD_TYPES, unionSql, workCitationsSql } from '../../src/graph/union-sql.mjs'
 import { INVENTORY_VERSION, inventorySql, journalWorksSql, suspectedDuplicatesSql } from '../../src/graph/inventory.mjs'
 import { openDuck } from './duck.mjs'
 
 const oa = arg('openalex'), oc = arg('opencitations'), out = arg('out'), buckets = Number(arg('buckets', 32)), from = Number(arg('from-year', 2021)), until = Number(arg('until-year', 2026))
 if (!oa || !oc || !out || !arg('sources')) { console.error('Usage: --openalex <dir> --opencitations <dir> --sources <parquet> --out <dir>'); process.exit(1) }
+const reports = (dir, re) => readdirSync(dir).filter(f => re.test(f)).map(f => JSON.parse(readFileSync(join(dir, f), 'utf-8')))
+const oaReports = reports(oa, /^batch-.*\.json$/), ocReports = reports(oc, /^index-.*\.json$/)
+// A graph with a hole in it looks like journals that nobody cites.
+if (!flag('allow-partial') && oaReports.length !== oaReports[0]?.batches) throw new Error(`${oaReports.length} of ${oaReports[0]?.batches ?? '?'} OpenAlex batches are there; --allow-partial builds a trial`)
+if (!ocReports.length) throw new Error('no OpenCitations Index extract')
 const tmp = join(out, 'tmp')
 mkdirSync(tmp, { recursive: true })
 const db = await openDuck({ tmp: join(tmp, 'spill'), memory: arg('memory', '12GB'), threads: arg('threads') })
@@ -36,6 +41,8 @@ const bucketed = async (label, dir, sql) => step(label, join(tmp, dir, 'done'), 
   await db.run(`COPY (SELECT *, cited % ${buckets} AS b FROM (${sql})) TO '${join(tmp, dir)}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (b))`)
   writeFileSync(done, '')
 })
+/** With --discard-inputs an extract is deleted once nothing later reads it: together with the results they need about 50 GB. */
+const discard = (dir, re) => { if (flag('discard-inputs')) for (const f of readdirSync(dir)) if (re.test(f)) rmSync(join(dir, f)) }
 
 const WORKS = `'${oa}/works-*.parquet'`, INDEX = `'${oc}/index-*.parquet'`, JW = `'${at('journal-works-*.parquet')}'`
 await step('work keys', join(tmp, 'keys.parquet'), p => db.parquet(`SELECT w, CASE WHEN doi IS NOT NULL THEN hash(doi) END AS doi_h, s_primary, s IS NOT NULL AS in_journal, y FROM ${WORKS}`, p))
@@ -48,9 +55,17 @@ await step('inventory', at('inventory.parquet'), p => db.parquet(`${inventorySql
 await step('OMID map', join(tmp, 'omid.parquet'), p => db.parquet(omidMapSql(`'${oc}/meta-ids.parquet'`, t('keys.parquet'), t('canon.parquet')), p))
 await step('citing OMIDs', join(tmp, 'omid-citing.parquet'), p => db.parquet(`SELECT m.omid, m.w, k.y FROM ${t('omid.parquet')} m JOIN ${t('keys.parquet')} k ON k.w = m.w WHERE k.y BETWEEN ${from} AND ${until}`, p))
 await bucketed('OpenAlex relations', 'oa', canonEdgesSql(`'${oa}/edges-*.parquet'`, t('canon.parquet')))
+discard(oa, /^edges-.*\.parquet$/)
+// Where the OpenCitations relations went that are not in the graph.
+await step('OpenCitations account', join(tmp, 'oc-account.json'), async p => writeFileSync(p, JSON.stringify(await db.one(`
+  SELECT count(*) AS relations_read, count(*) FILTER (a.w IS NULL AND k.w IS NOT NULL) AS citing_outside_years, count(*) FILTER (k.w IS NULL) AS citing_unresolved,
+    count(*) FILTER (a.w IS NOT NULL AND b.w IS NULL) AS cited_unresolved, count(*) FILTER (a.w = b.w) AS self_loops
+  FROM ${INDEX} e LEFT JOIN ${t('omid.parquet')} k ON k.omid = e.citing LEFT JOIN ${t('omid-citing.parquet')} a ON a.omid = e.citing LEFT JOIN ${t('omid.parquet')} b ON b.omid = e.cited`))))
 await bucketed('OpenCitations relations', 'oc', `SELECT a.w AS citing, b.w AS cited, a.y FROM ${INDEX} e JOIN ${t('omid-citing.parquet')} a ON a.omid = e.citing JOIN ${t('omid.parquet')} b ON b.omid = e.cited WHERE a.w <> b.w`)
+discard(oc, /^index-.*\.parquet$/)
 // What citing works need to be judged by, once for all buckets.
-await step('citing works', join(tmp, 'citing.parquet'), p => db.parquet(`SELECT w, j, eligible AND NOT retracted AS countable, retracted FROM ${JW} WHERE y BETWEEN ${from} AND ${until}`, p))
+await step('citing works', join(tmp, 'citing.parquet'), p => db.parquet(citingWorksSql(WORKS, JW, t('canon.parquet'), from, until), p))
+discard(oa, /^works-.*\.parquet$/)
 await db.run(`CREATE TEMP TABLE citing AS SELECT * FROM ${t('citing.parquet')}`)
 
 const total = {}
@@ -59,23 +74,22 @@ for (let b = 0; b < buckets; b++) {
   // A bucket no relation of a source falls into has no directory.
   const part = dir => (existsSync(join(tmp, dir, `b=${b}`)) ? `(SELECT * FROM read_parquet('${join(tmp, dir, `b=${b}`)}/*.parquet', hive_partitioning = false))` : '(SELECT 0::BIGINT AS citing, 0::BIGINT AS cited, 0 AS y WHERE false)')
   await step(`bucket ${nn}`, counts, async p => {
-    await db.run(`CREATE OR REPLACE TEMP TABLE edge AS ${unionSql(part('oa'), part('oc'))}`)
-    await db.parquet('SELECT cited, citing, y, src FROM edge ORDER BY cited, citing', file)
-    await db.parquet(workCitationsSql('edge', 'citing', `(SELECT w, j FROM ${JW} WHERE w % ${buckets} = ${b})`), at(`work-citations-${nn}.parquet`))
+    await db.run(`CREATE OR REPLACE TEMP TABLE edge AS ${unionSql(part('oa'), part('oc'), 'citing')}`)
+    await db.parquet('SELECT cited, citing, y, src, rec FROM edge ORDER BY cited, citing', file)
+    await db.parquet(workCitationsSql('edge', `(SELECT w, j FROM ${JW} WHERE w % ${buckets} = ${b})`), at(`work-citations-${nn}.parquet`))
     const reported = await db.one(`SELECT (SELECT count(*) FROM ${part('oa')}) AS openalex, (SELECT count(*) FROM ${part('oc')}) AS opencitations`)
-    const by = await db.one('SELECT count(*) AS relations, count(*) FILTER (src = 1) AS openalex_only, count(*) FILTER (src = 2) AS opencitations_only, count(*) FILTER (src = 3) AS both FROM edge')
+    const by = await db.one('SELECT count(*) AS relations, count(*) FILTER (src = 1) AS openalex_only, count(*) FILTER (src = 2) AS opencitations_only, count(*) FILTER (src = 3) AS both, count(*) FILTER (rec) AS from_records, count(*) FILTER (rec AND src = 2) AS from_records_opencitations_only FROM edge')
     writeFileSync(p, JSON.stringify({ ...by, reported_openalex: reported.openalex, reported_opencitations: reported.opencitations }))
+    for (const dir of ['oa', 'oc']) rmSync(join(tmp, dir, `b=${b}`), { recursive: true, force: true })
   })
   for (const [k, v] of Object.entries(JSON.parse(readFileSync(counts, 'utf-8')))) total[k] = (total[k] ?? 0) + v
 }
-const reports = (dir, re) => readdirSync(dir).filter(f => re.test(f)).map(f => JSON.parse(readFileSync(join(dir, f), 'utf-8')))
-const oaReports = reports(oa, /^batch-.*\.json$/), ocReports = reports(oc, /^index-.*\.json$/)
 const sum = (rows, k) => rows.reduce((n, r) => n + r[k], 0)
 const summary = {
-  observed_at: new Date().toISOString().slice(0, 10), graph_version: GRAPH_VERSION, inventory_version: INVENTORY_VERSION, eligible_types: ELIGIBLE_TYPES, citing_years: [from, until], buckets,
+  observed_at: new Date().toISOString().slice(0, 10), graph_version: GRAPH_VERSION, inventory_version: INVENTORY_VERSION, eligible_types: ELIGIBLE_TYPES, record_types: RECORD_TYPES, citing_years: [from, until], buckets,
   sources: {
     openalex_snapshot: { date: oaReports[0].snapshot, batches: oaReports.length, batches_expected: oaReports[0].batches, works: sum(oaReports, 'records'), relations: sum(oaReports, 'edges') },
-    opencitations: { dump: ocReports[0].dump, published: ocReports[0].published, files: ocReports.length, relations_all_years: sum(ocReports, 'records'), relations_read: (await db.one(`SELECT count(*) AS n FROM ${INDEX}`)).n },
+    opencitations: { dump: ocReports[0].dump, published: ocReports[0].published, files: ocReports.length, relations_all_years: sum(ocReports, 'records'), ...JSON.parse(readFileSync(join(tmp, 'oc-account.json'), 'utf-8')) },
   },
   identity: {
     works_merged_by_doi: (await db.one(`SELECT count(*) AS n FROM ${t('canon.parquet')}`)).n,

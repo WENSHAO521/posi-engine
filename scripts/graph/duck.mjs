@@ -1,9 +1,12 @@
 /** DuckDB for the citation graph scripts: one in-memory database, spilling to --tmp, that can read public S3 files. */
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { DuckDBInstance } from '@duckdb/node-api'
 
 export async function openDuck({ tmp = null, memory = null, threads = null, web = false } = {}) {
   const db = await (await DuckDBInstance.create(':memory:')).connect()
-  if (tmp) await db.run(`SET temp_directory = '${tmp}'`)
+  // Never the default, a .tmp folder in the working directory, where it can end up in a commit.
+  await db.run(`SET temp_directory = '${tmp ?? join(tmpdir(), 'posi-duckdb')}'`)
   if (memory) await db.run(`SET memory_limit = '${memory}'`)
   if (threads) await db.run(`SET threads = ${Number(threads)}`)
   await db.run('SET preserve_insertion_order = false')
