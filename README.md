@@ -172,6 +172,7 @@ Systems' stock text, which is not a journal's own statement.
 | Citation relations | `citations/edges.mjs` (one relation per pair of works, every source kept as evidence) |
 | Citation graph (experimental) | `graph/openalex-sql.mjs`, `graph/opencitations-sql.mjs` (reading the bulk data), `graph/union-sql.mjs` (GRAPH-0.1), `graph/inventory.mjs` (INVENTORY-0.1), `graph/quality.mjs` (QUALITY-0.1), `scripts/graph/`; run by `citation-graph.yml` |
 | Citation indicators (shadow) | `indicators/definitions.mjs` (versions, windows, limits, reliability), `indicators/indicators-sql.mjs` (PCI, PCS and PNCI over the citation graph), `indicators/reference.mjs` (the same rules in plain code, for the tests), `scripts/indicators/`. The published values still come from `pci.mjs`, `pcs.mjs` and `pnci.mjs` |
+| Work updates (experimental) | `updates/kinds.mjs` (kinds, version), `updates/parse.mjs` (Crossref, Retraction Watch, PubMed), `updates/register.mjs` (one record per work, dates, status), `updates/policy.mjs` (PJR-SPEC § 7: which citations stop counting), `scripts/updates/`. No indicator reads the register yet |
 | Global benchmark (shadow) | `benchmark/eligibility.mjs` (who is in the comparison population and every reason for leaving it), `benchmark/describe.mjs` (descriptions used to look for bias, read by no rule), `benchmark/snapshot.mjs` (totals, checks and changes between snapshots), `scripts/benchmark/`. The published ranking keeps the cohort rule of `evaluation.mjs` |
 | AJR 2.0 (shadow) | `ajr2/definitions.mjs` (versions, items, points, limits), `ajr2/stage.mjs` (which model fits a journal), `ajr2/score.mjs` (AJR-E 2.0, AJR-M 2.0, range), `ajr2/journal-sql.mjs` (history from the publication inventory), `scripts/ajr2/`. The published ratings still come from `ajr-early-stage.mjs`, `ajr-mature.mjs` and `lifecycle.mjs` |
 | Identity | `migration/` (normalize, dedupe, mint, supersession), `showjcr/` (bibliographic identity cross-check only) |
@@ -233,6 +234,15 @@ node scripts/ajr2/validate.mjs --run ajr2 --graph g --indicators ind/indicators.
 
 # Subjects of publications, and of journals by what they published since 2021, from a citation graph run
 node scripts/subjects/classify-works.mjs --graph graph/ --topics oa/ --out out/subjects-works --subjects out/subjects/journal-subjects.jsonl
+
+# Register of retractions, corrections and expressions of concern (posi-data WORK-UPDATES-1.0-SPEC.md). The Crossref part
+# takes about 40 minutes: one request a second is allowed without an email address. Then what it would change in the shadow
+curl -sSfL -o up/retraction_watch.csv https://gitlab.com/crossref/retraction-watch-data/-/raw/main/retraction_watch.csv
+for t in status corrections; do node scripts/updates/harvest-crossref.mjs --types $t --out up/crossref-$t.jsonl.gz; node scripts/updates/harvest-pubmed.mjs --types $t --out up/pubmed-$t.jsonl.gz; done
+node scripts/updates/check-flagged.mjs --graph g --in up
+node scripts/updates/build-register.mjs --in up --out reg --previous earlier/register.jsonl.gz
+node scripts/updates/measure-policy.mjs --graph g --register reg/register.jsonl.gz --out reg/measure --year 2025
+node scripts/updates/validate.mjs --graph g --register reg/register.jsonl.gz --measure reg/measure --out reg/validation.json
 
 # Validate a posi-data checkout against its schemas
 node scripts/validate-against-schema.mjs ../posi-data
