@@ -38,9 +38,12 @@ export const urlKey = (u) => String(u ?? '').trim().replace(/^https?:\/\//i, '')
   .replace(/^[^/?#]*/, (host) => host.toLowerCase())
 const sameUrl = (a, b) => urlKey(a) === urlKey(b)
 
-const nameToIso = new Map()
+// Retired codes that Intl still names like a current country (SU and RU are both "Russia"): never written, and replaced
+// when a record holds one.
+const RETIRED = new Set(['AN', 'BU', 'CS', 'DD', 'DY', 'FX', 'HV', 'NH', 'RH', 'SU', 'TP', 'UK', 'VD', 'YD', 'YU', 'ZR'])
+export const nameToIso = new Map()
 const validIso = new Set()
-for (const a of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for (const b of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') { const n = isoToCountry(a + b); if (n && n !== a + b) { nameToIso.set(n, a + b); validIso.add(a + b) } }
+for (const a of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for (const b of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') { if (RETIRED.has(a + b)) continue; const n = isoToCountry(a + b); if (n && n !== a + b) { nameToIso.set(n, a + b); validIso.add(a + b) } }
 
 export async function applyRecords({ data, baseline, records, reportDir, today = new Date().toISOString().slice(0, 10), engine = ENGINE }) {
   data = resolve(data)
