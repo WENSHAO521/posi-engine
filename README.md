@@ -133,6 +133,24 @@ sets the rules; `src/governance.mjs` holds the ones a program can check.
 - `test/equal-treatment.test.mjs` fails if a scoring function reads who
   publishes a journal.
 
+## PQF 2.0 (shadow)
+
+Specification: posi-data `PQF-2.0-SPEC.md`. PQF 1.0 stays in force and its
+monthly review is unchanged. `.github/workflows/pqf2-shadow.yml` runs PQF 2.0 on
+the Core Collection on the 3rd of each month and keeps the totals only; results
+that name journals are not published while the method is experimental.
+
+```bash
+# A reproducible sample, the shadow run (about 4 minutes for 280 journals), and PQF 1.0 beside it
+node scripts/pqf2-sample.mjs --posi-data ../posi-data --addresses out/addresses.jsonl
+node scripts/pqf2-sample.mjs --posi-data ../posi-data --out out/sample.jsonl --seed 2
+node scripts/pqf2-shadow.mjs --journals out/sample.jsonl --directory out/addresses.jsonl --out out/results.jsonl
+node scripts/pqf2-compare.mjs --journals out/sample.jsonl --results out/results.jsonl
+```
+
+`scripts/pqf2-ojs-defaults.mjs` rebuilds the fingerprints of Open Journal
+Systems' stock text, which is not a journal's own statement.
+
 ## Modules
 
 | Area | Modules |
@@ -141,6 +159,7 @@ sets the rules; `src/governance.mjs` holds the ones a program can check.
 | Citation indicators | `pnci.mjs` (PNCI-1.0), `pci.mjs` (PCI / PCI-5), `pcs.mjs` + `pcs-resolver.mjs` (PCS-1.0) |
 | Lifecycle ratings | `lifecycle.mjs`, `first-publication-date.mjs`, `ajr-early-stage.mjs` (AJR-E-1.2), `ajr-mature.mjs` (AJR-M-1.2), `ajr-e-rerate.mjs`, `ajr-m-rerate.mjs`, `shared-dimensions.mjs`, `evidence-coverage.mjs` |
 | Admission | `pqf.mjs` (evidence pre-screen; the public status is `getPQFStatus`) |
+| Admission (shadow) | `pqf2/`: PQF 2.0, one evidence record per criterion and no score. `criteria.mjs` (31 criteria), `terms.mjs` (wording in 18 languages), `crawl.mjs`, `page-text.mjs`, `assess.mjs`, `status.mjs` (reviews, appeals, expiry, outcome), `compare.mjs`. Not in force; writes nothing to posi-data |
 | Subjects | `psc-classify.mjs` (PSC-CROSSWALK), `cohort.mjs` |
 | Integrity and diagnostics | `citation-integrity.mjs`, `diagnostics.mjs` (MQS / IRS / CVI), `international-reach.mjs`: descriptive, never blended into a score |
 | Data acquisition | `works-fetch.mjs`, `works-resolver.mjs`, `evidence-*.mjs`, `output-history.mjs`, `crossref-document-type.mjs`, `openalex-document-type.mjs` |
