@@ -41,12 +41,14 @@ function indicators(before, after) {
       rose_by_5_percent: big.filter(r => rel(r) >= 0.05 && r.b.value > r.a.value).length, largest_rise: round(diff.reduce((m, d) => Math.max(m, d), 0)), largest_fall: round(diff.reduce((m, d) => Math.min(m, d), 0)),
     }
   }
-  const cells = Map.groupBy([...after.keys()].filter(id => category.has(id) && before.get(id)?.pnci.value != null && after.get(id).pnci.value != null), id => category.get(id)), shifts = [], quarter = p => Math.min(3, Math.floor(p / 25))
+  // Each place is among the journals with a value in that run, as AJR 2.0 has it; only journals with both are compared.
+  const cellsOf = m => Map.groupBy([...m].filter(([id, l]) => category.has(id) && l.pnci.value != null).map(([id, l]) => ({ id, v: l.pnci.value })), r => category.get(r.id)), cells = cellsOf(before), later = cellsOf(after), shifts = [], quarter = p => Math.min(3, Math.floor(p / 25))
   let moved = 0
-  for (const ids of cells.values()) {
-    if (ids.length < MIN_CATEGORY_SIZE) continue
-    const [x, y] = [before, after].map(m => ids.map(id => m.get(id).pnci.value).sort((s, t) => s - t))
-    for (const id of ids) { const p = percentileIn(x, before.get(id).pnci.value), r = percentileIn(y, after.get(id).pnci.value); shifts.push(Math.abs(p - r)); moved += quarter(p) !== quarter(r) }
+  for (const [c, was] of cells) {
+    const now = later.get(c) ?? []
+    if (was.length < MIN_CATEGORY_SIZE || now.length < MIN_CATEGORY_SIZE) continue
+    const [x, y] = [was, now].map(l => l.map(r => r.v).sort((s, t) => s - t))
+    for (const { id, v } of was) { const w = after.get(id)?.pnci.value; if (w == null) continue; const p = percentileIn(x, v), r = percentileIn(y, w); shifts.push(Math.abs(p - r)); moved += quarter(p) !== quarter(r) }
   }
   o.pnci_place_in_category = { journals: shifts.length, median_shift: round(q(shifts, 0.5)), p99_shift: round(q(shifts, 0.99), 2), largest_shift: round(shifts.reduce((m, d) => Math.max(m, d), 0), 1), over_1_point: shifts.filter(s => s > 1).length, over_5_points: shifts.filter(s => s > 5).length, other_quarter: moved }
   return o

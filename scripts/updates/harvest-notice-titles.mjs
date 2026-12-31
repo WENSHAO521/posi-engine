@@ -8,7 +8,9 @@
  * Crossref's list of updating records is read first, 1000 at a time, then what is left by DOI: about 30 minutes at one
  * request a second. Where the title says nothing of a notice, the titles of the works it is about are read too. A line
  * { doi, title, works }; the title is null when Crossref does not hold the DOI. Items before --from-year are in no
- * window of the indicators.
+ * window of the indicators. AJR 2.0 reads the whole history, but leaving out every earlier candidate as well changed no
+ * stage and moved the start of one journal (posi-data audits/next-generation-retractions-2026-12); measure it again when
+ * the register or the rules of the stages change.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { NO_CACHE, noticesOf, readLines, writeLines } from './lib.mjs'
