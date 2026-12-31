@@ -4,7 +4,8 @@
  *
  *   node scripts/indicators/compute.mjs --graph <dir> --subjects <dir with work-subjects-*.parquet> --registration <doi-registration.jsonl> --recall <recall.json> --out <dir> [--year 2025]
  *
- * --graph holds journal-works, work-citations, journal-sources and journal-quality of scripts/graph/. --year is the
+ * --graph is the output of scripts/updates/apply-to-graph.mjs: the citation graph run with the register of retractions.
+ * --trial accepts a graph that still holds notices, to measure their effect. --year is the
  * metric year: the last year whose citing works are complete. --registration comes from scripts/graph/check-doi-registration.mjs and
  * --recall from measure-recall.mjs: together they say for which items no citation means zero. Writes to --out:
  *   items.parquet        every eligible item with its citations by year
@@ -17,7 +18,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { arg } from '../global/lib.mjs'
+import { arg, flag } from '../global/lib.mjs'
 import { openDuck } from '../graph/duck.mjs'
 import { hasValue, meanInterval, PCI_SHADOW_VERSION, PCS_SHADOW_VERSION, PNCI_SHADOW_VERSION, reliability, WINDOWS } from '../../src/indicators/definitions.mjs'
 import { observableClasses } from '../../src/indicators/observability.mjs'
@@ -29,6 +30,7 @@ mkdirSync(out, { recursive: true })
 const run = JSON.parse(readFileSync(join(graph, 'graph.json'), 'utf-8')), [first, last] = run.citing_years
 if (year > last) throw new Error(`the graph ends with citing year ${last}`)
 if (WINDOWS.pnci(year).citing[0] < first) throw new Error(`PNCI ${year} needs citing works from ${WINDOWS.pnci(year).citing[0]}; the graph begins in ${first}`)
+if (!run.updates?.notices_left_out && !flag('trial')) throw new Error('the graph has no register of retractions applied: run scripts/updates/apply-to-graph.mjs first')
 const db = await openDuck({ tmp: join(out, 'spill'), memory: arg('memory', '11GB') })
 const file = name => `'${join(out, name)}'`
 const recall = JSON.parse(readFileSync(arg('recall'), 'utf-8')), judged = observableClasses(recall.classes), classes = Object.keys(judged).filter(k => judged[k].observable)
@@ -77,6 +79,7 @@ writeFileSync(join(out, 'indicators.jsonl.gz'), gzipSync(body))
 const summary = {
   shadow: true, metric_year: year, versions: version, windows: w,
   graph: { graph_version: run.graph_version, openalex_snapshot: run.sources.openalex_snapshot.date, opencitations: run.sources.opencitations.dump },
+  updates: run.updates,
   observability: { measured_at: recall.measured_at, graph_version: recall.graph_version, classes: judged, items: Object.fromEntries((await db.rows(`SELECT coalesce(doi_class, 'no DOI') AS k, count(*) AS n FROM ${ITEMS} WHERE y BETWEEN ${w.pnci.items[0]} AND ${w.pnci.items[1]} GROUP BY 1 ORDER BY 2 DESC`)).map(r => [r.k, r.n])) },
   journals: lines.length, states, reasons: why,
   items: Object.fromEntries(Object.entries(rows).map(([k, m]) => [k, [...m.values()].reduce((s, r) => ({ journals: s.journals + 1, items: s.items + r.items, citations: s.citations + r.citations, ...(k === 'pnci' ? { normalized: s.normalized + r.normalized } : { self: s.self + r.self, retracted: s.retracted + r.retracted }) }), { journals: 0, items: 0, citations: 0, ...(k === 'pnci' ? { normalized: 0 } : { self: 0, retracted: 0 }) })])),

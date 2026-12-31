@@ -29,3 +29,16 @@ export function readHarvests(dir, { titles = true } = {}) {
     watch: { rows: rows.length, unidentified: watch.filter(e => !e).length, sha256: createHash('sha256').update(csv).digest('hex') },
   }
 }
+
+/** DOIs that the register names as notices, with the kinds of update they announce and the works they are about; a mark on the work's own record is no notice. */
+export function noticesOf(records) {
+  const out = new Map()
+  for (const r of records) for (const u of r.updates) for (const k of u.notices) {
+    const doi = k.startsWith('doi:') ? k.slice(4) : null
+    if (!doi || r.ids.doi?.includes(doi)) continue
+    if (!out.has(doi)) out.set(doi, { kinds: new Set(), works: new Set() })
+    out.get(doi).kinds.add(u.kind)
+    for (const w of r.ids.doi ?? []) out.get(doi).works.add(w)
+  }
+  return out
+}

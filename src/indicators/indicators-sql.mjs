@@ -8,20 +8,20 @@ const total = (prefix, range) => years(range).map(y => `${prefix}${y}`).join(' +
 const CLASS = doiClassSql({ doi: 'k.doi', reg: 'k.reg', agency: 'r.agency' })
 
 /**
- * One row per item with its citations by citing year: c<year> from eligible journal works that are not retracted,
- * s<year> those from the same journal, a<year> from every scholarly work, o<year> those of a<year>
- * that only OpenAlex reports. Citations to a retracted work are 0 in c and
- * s; lost holds how many that were.
+ * One row per item with its citations by citing year: c<year> from eligible journal works, s<year> those from the same
+ * journal, a<year> from every scholarly work, o<year> those of a<year> that only OpenAlex reports. Which citations from
+ * and to retracted works count was decided when the register was applied to the graph (scripts/updates/apply-to-graph.mjs);
+ * lost holds how many were left out because the item had been taken back.
  *
  * `registration` is a relation (doi, agency) of doi.org's answers; `classes` lists the DOI classes whose uncited items
  * are observed zeros (observableClasses()), and `nameable` marks the items in one.
  */
 export const itemsSql = (journalWorks, workCitations, items, citing, { registration, classes }) => `
 SELECT k.j, k.w, k.y, k.ty, k.doi IS NOT NULL AS doi, ${CLASS} AS doi_class, coalesce(${CLASS} IN (${classes.map(c => `'${c}'`).join(', ')}), false) AS nameable, k.identity = 'unresolved' AS unresolved, k.retracted,
-  ${years(citing).map(y => `CASE WHEN k.retracted THEN 0 ELSE coalesce(c.c${y}, 0) END AS c${y}, CASE WHEN k.retracted THEN 0 ELSE coalesce(c.s${y}, 0) END AS s${y}, coalesce(c.a${y}, 0) AS a${y}, coalesce(c.o${y}, 0) AS o${y}`).join(',\n  ')},
-  CASE WHEN k.retracted THEN coalesce(c.t, 0) ELSE 0 END AS lost
+  ${years(citing).map(y => `coalesce(c.c${y}, 0) AS c${y}, coalesce(c.s${y}, 0) AS s${y}, coalesce(c.a${y}, 0) AS a${y}, coalesce(c.o${y}, 0) AS o${y}`).join(',\n  ')},
+  coalesce(c.t, 0) AS lost
 FROM ${journalWorks} k LEFT JOIN ${registration} r ON r.doi = k.doi LEFT JOIN (
-  SELECT w, sum(nj)::INTEGER AS t, ${years(citing).map(y => `coalesce(sum(nj) FILTER (cy = ${y}), 0)::INTEGER AS c${y}, coalesce(sum(nj_self) FILTER (cy = ${y}), 0)::INTEGER AS s${y}, coalesce(sum(n) FILTER (cy = ${y}), 0)::INTEGER AS a${y}, coalesce(sum(n_openalex_only) FILTER (cy = ${y}), 0)::INTEGER AS o${y}`).join(', ')}
+  SELECT w, sum(nj_after_back)::INTEGER AS t, ${years(citing).map(y => `coalesce(sum(nj) FILTER (cy = ${y}), 0)::INTEGER AS c${y}, coalesce(sum(nj_self) FILTER (cy = ${y}), 0)::INTEGER AS s${y}, coalesce(sum(n) FILTER (cy = ${y}), 0)::INTEGER AS a${y}, coalesce(sum(n_openalex_only) FILTER (cy = ${y}), 0)::INTEGER AS o${y}`).join(', ')}
   FROM ${workCitations} GROUP BY w) c ON c.w = k.w
 WHERE k.ty IN (${ITEM_TYPES.map(t => `'${t}'`).join(', ')}) AND NOT k.duplicate AND k.y BETWEEN ${items[0]} AND ${items[1]}`
 

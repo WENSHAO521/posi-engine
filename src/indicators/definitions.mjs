@@ -4,9 +4,9 @@
  */
 import { ELIGIBLE_TYPES } from '../graph/union-sql.mjs'
 
-export const PCI_SHADOW_VERSION = 'PCI-2.0-shadow.2'
-export const PCS_SHADOW_VERSION = 'PCS-2.0-shadow.2'
-export const PNCI_SHADOW_VERSION = 'PNCI-2.0-shadow.2'
+export const PCI_SHADOW_VERSION = 'PCI-2.0-shadow.3'
+export const PCS_SHADOW_VERSION = 'PCS-2.0-shadow.3'
+export const PNCI_SHADOW_VERSION = 'PNCI-2.0-shadow.3'
 
 /**
  * PJR-SPEC.md § 5 counts data articles. OpenAlex had no type for data and software papers when ELIGIBLE_TYPES was

@@ -4,7 +4,7 @@
  *
  *   node scripts/integrity/extract-flows.mjs --graph <dir> --out <dir> [--year 2025] [--memory 11GB]
  *
- * Reads journal-works and edges of scripts/graph/. Writes to --out: relations/p=<j % 32>/ (items published from two years
+ * --graph is the output of scripts/updates/apply-to-graph.mjs. Writes to --out: relations/p=<j % 32>/ (items published from two years
  * before the first citing year on), ages.parquet and given.parquet (items of any age),
  * references.parquet (citing works whose references only the graph knows). A stopped run resumes; one run at a time.
  */
@@ -18,6 +18,7 @@ const graph = arg('graph'), out = arg('out'), year = Number(arg('year', 2025))
 if (!graph || !out) { console.error('Usage: --graph <dir> --out <dir> [--year 2025]'); process.exit(1) }
 const { buckets, citing_years: [first, last] } = JSON.parse(readFileSync(join(graph, 'graph.json'), 'utf-8'))
 if (year > last) throw new Error(`the graph ends with citing year ${last}`)
+if (!JSON.parse(readFileSync(join(graph, 'graph.json'), 'utf-8')).updates) throw new Error('the graph has no register of retractions applied: run scripts/updates/apply-to-graph.mjs first')
 const begun = join(out, 'parameters.json'), parameters = JSON.stringify({ graph: readFileSync(join(graph, 'graph.json'), 'utf-8'), year })
 if (existsSync(begun) && readFileSync(begun, 'utf-8') !== parameters) throw new Error(`${out} was begun with other inputs; use another --out`)
 if (existsSync(join(out, 'references.parquet'))) { console.log('already complete'); process.exit(0) }
