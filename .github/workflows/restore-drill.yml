@@ -1,0 +1,49 @@
+name: Restore drill
+
+# Can published data be brought back (posi-data RELEASE-RUNBOOK.md)? Checks that every snapshot file is in its GitHub
+# release unchanged, makes a sample of snapshots again from posi-data, and plays through a faulty publication on
+# temporary copies. Reads public repositories and writes nothing but this run's summary.
+
+on:
+  schedule:
+    - cron: '20 5 12 1,4,7,10 *'   # the 12th of every quarter's first month
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: 'Snapshots to make again'
+        default: '6'
+
+concurrency:
+  group: restore-drill
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: posi-engine }
+
+      - uses: actions/setup-node@v5
+        with: { node-version: '22' }
+
+      - uses: actions/checkout@v5
+        with: { repository: WENSHAO521/posi-data, path: posi-data, fetch-depth: 0 }
+
+      - uses: actions/checkout@v5
+        with: { repository: WENSHAO521/posi-data-delivery, path: posi-data-delivery, fetch-depth: 0 }
+
+      - name: Drill
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SAMPLE: ${{ inputs.sample || '6' }}
+        run: |
+          set -o pipefail
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          node posi-engine/scripts/release/restore-drill.mjs --posi-data posi-data --delivery posi-data-delivery --sample "$SAMPLE" | tee -a "$GITHUB_STEP_SUMMARY" || STATUS=1
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "${STATUS:-0}"

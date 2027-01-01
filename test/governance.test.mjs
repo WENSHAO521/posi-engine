@@ -108,11 +108,20 @@ test('unrecordedChanges: removal, hiding a publisher, editing an edition or a ru
   assert.match(changes({ core: [core[0]] })[0], /removed from the Core Collection/)
   assert.match(changes({ core: [{ ...core[0], publisher: 'Another House' }, core[1]] })[0], /publisher changed/)
   assert.match(changes({ methods: [method({ formula: 'g' })] })[0], /without a new version/)
-  assert.deepEqual(changes({ methods: [method({ formula: 'g', version: 'PQF-1.1' })] }), [])
+  assert.deepEqual(changes({ methods: [method(), method({ formula: 'g', version: 'PQF-1.1', status: 'experimental' })] }), [])
   const path = 'rankings/citation/citation-ranking-2026.json.gz'
   assert.match(changes({}, { files: [{ status: 'M', path }] })[0], /published edition was changed/)
   assert.deepEqual(changes({}, { files: [{ status: 'A', path }] }), [])
   assert.ok(isPublishedEdition('releases/POSI-R-2026.1/manifest.json'))
   assert.ok(isPublishedEdition('benchmarks/GB-2025-shadow.1/categories.json'))
   assert.ok(!isPublishedEdition('rankings/citation/summary.json'))
+})
+
+test('unrecordedChanges: a version comes into force, or back into force, only by a decision', () => {
+  const both = (one, two) => [method({ status: one }), method({ version: 'PQF-2.0', status: two })]
+  const before = state({ methods: both('in_force', 'experimental') }), after = { methods: both('retired', 'in_force') }
+  assert.match(changes(after, { before })[0], /PQF PQF-2.0: put in force without a decision/)
+  const line = JSON.stringify(decision({ paths: ['governance/methodologies.json'] }))
+  assert.deepEqual(changes({ ...after, decisions: [line] }, { before }), [])
+  assert.match(changes({ methods: both('in_force', 'experimental') }, { before: state(after) })[0], /PQF PQF-1.0: put in force/)
 })
