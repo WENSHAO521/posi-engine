@@ -10,19 +10,19 @@
  * from Crossref, so its errors are partly its own. Writes <out>/recall.json: totals only. The answers in <out>/answers
  * let an interrupted run go on; they are not to be kept or published. Without an API key it takes about 40 minutes.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { arg } from '../global/lib.mjs'
+import { askCiting } from './ask-citing.mjs'
 import { openDuck } from '../graph/duck.mjs'
-import { assertUse } from '../../src/sources/registry.mjs'
 import { ITEM_TYPES, WINDOWS } from '../../src/indicators/definitions.mjs'
 import { doiClassSql, observableClasses } from '../../src/indicators/observability.mjs'
 import { generator } from '../../src/ranking2/resample.mjs'
 
 const graph = arg('graph'), out = arg('out'), year = Number(arg('year', 2025)), size = Number(arg('items', 5000)), w = WINDOWS.pnci(year)
 if (!graph || !out || !arg('registration')) { console.error('Usage: --graph <dir> --registration <jsonl> --out <dir> [--year 2025] [--items 5000]'); process.exit(1) }
-const source = assertUse('semantic_scholar', 'lookup', 'edges'), answers = join(out, 'answers'), sample = join(out, 'sample.parquet')
-mkdirSync(answers, { recursive: true })
+const answers = join(out, 'answers'), sample = join(out, 'sample.parquet')
+mkdirSync(out, { recursive: true })
 const db = await openDuck({ tmp: join(out, 'spill'), memory: arg('memory', '8GB') }), works = `'${graph}/journal-works-*.parquet'`
 
 if (!existsSync(sample)) {
@@ -35,25 +35,7 @@ if (!existsSync(sample)) {
   await db.parquet(`SELECT * FROM others UNION ALL SELECT i.* EXCLUDE (nth) FROM (SELECT *, row_number() OVER (PARTITION BY cell ORDER BY hash(w, 1)) AS nth FROM item WHERE class = 'crossref') i
     JOIN (SELECT cell, ceil(count(*) / 3) AS n FROM others GROUP BY cell) c USING (cell) WHERE nth <= n`, sample)
 }
-const items = await db.rows(`SELECT doi FROM '${sample}' ORDER BY hash(w, 2)`), sleep = ms => new Promise(r => setTimeout(r, ms)), STEP = 250
-for (let from = 0; from < items.length; from += STEP) {
-  const file = join(answers, `${from}.json`), ids = items.slice(from, from + STEP).map(r => r.doi)
-  if (existsSync(file)) continue
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const res = await fetch('https://api.semanticscholar.org/graph/v1/paper/batch?fields=citations.externalIds,citations.year', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: ids.map(d => `DOI:${d}`) }), signal: AbortSignal.timeout(90_000) })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const papers = await res.json()
-      if (papers.length !== ids.length) throw new Error(`${papers.length} answers to ${ids.length} DOIs`)
-      const rows = papers.flatMap((p, i) => (p ? [{ doi: ids[i], citing: [...new Set((p.citations ?? []).filter(c => c.year >= w.citing[0] && c.year <= w.citing[1]).map(c => c.externalIds?.DOI?.toLowerCase()).filter(Boolean))] }] : []))
-      writeFileSync(`${file}.part`, JSON.stringify(rows)); renameSync(`${file}.part`, file)
-      break
-    } catch (e) { if (attempt === 20) throw e; await sleep(Math.min(3000 * attempt, 15_000)) }
-  }
-  await sleep(source.min_interval_ms)
-}
-
-const known = readdirSync(answers).filter(f => f.endsWith('.json')).flatMap(f => JSON.parse(readFileSync(join(answers, f), 'utf-8')))
+const known = await askCiting((await db.rows(`SELECT doi FROM '${sample}' ORDER BY hash(w, 2)`)).map(r => r.doi), answers, w.citing)
 writeFileSync(join(out, 'relations.jsonl'), known.map(r => JSON.stringify(r)).join('\n') + '\n')
 await db.run(`CREATE TEMP TABLE known AS SELECT doi, citing FROM read_json('${join(out, 'relations.jsonl')}', columns = {doi: 'VARCHAR', citing: 'VARCHAR[]'})`)
 await db.run(`CREATE TEMP TABLE rel AS SELECT DISTINCT s.w, s.j, s.class, c.citing FROM (SELECT doi, unnest(citing) AS citing FROM known) c JOIN '${sample}' s USING (doi)`)
