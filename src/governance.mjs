@@ -194,6 +194,8 @@ export function unrecordedChanges({ before, after, files, branch }) {
   const oldMethods = new Map(before.methods.map(m => [`${m.id} ${m.version}`, m]))
   for (const m of after.methods) {
     const was = oldMethods.get(`${m.id} ${m.version}`)
+    // Going back to an earlier version is such a change too.
+    if (m.status === 'in_force' && was?.status !== 'in_force' && !allowed('governance/methodologies.json')) out.push(`${m.id} ${m.version}: put in force without a decision`)
     const changed = was ? METHOD_RULES.filter(k => was[k] !== m[k]) : []
     if (changed.length && !allowed('governance/methodologies.json')) out.push(`${m.id} ${m.version}: ${changed.join(', ')} changed without a new version`)
   }

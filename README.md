@@ -133,6 +133,18 @@ sets the rules; `src/governance.mjs` holds the ones a program can check.
 - `test/equal-treatment.test.mjs` fails if a scoring function reads who
   publishes a journal.
 
+## Release candidates and the restore drill
+
+Procedure: posi-data
+[RELEASE-RUNBOOK.md](https://github.com/WENSHAO521/posi-data/blob/master/RELEASE-RUNBOOK.md).
+
+- `scripts/release/candidate.mjs build|check <posi-data> <name>` makes or checks a
+  candidate: versions and checksums in force, and the conditions each proposed version
+  meets. It publishes nothing.
+- `scripts/release/restore-drill.mjs --posi-data <clone> --delivery <clone>` tests that
+  published snapshots can be made again and that a faulty one can be taken back. It works
+  on temporary copies. `restore-drill.yml` runs it every quarter.
+
 ## PQF 2.0 (shadow)
 
 Specification: posi-data `PQF-2.0-SPEC.md`. PQF 1.0 stays in force and its
